@@ -59,6 +59,11 @@
     const w = String(name || "?").replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
     return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase();
   }
+  // Each faculty gets its own colour (never the green/orange used for visited / to visit).
+  const FAC_HUES = ["#3b5bfd", "#7c5cff", "#0ea5a4", "#d946ef", "#0284c7", "#a16207", "#be123c", "#4f46e5", "#0f766e", "#9333ea"];
+  const facColor = (f) => f ? FAC_HUES[[...String(f).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % FAC_HUES.length] : "#64748b";
+  const cleanName = (n) => String(n || "").replace(/\s*\(demo\)\s*/i, "").trim();
+  function facDot(f) { const i = el("i"); i.style.background = facColor(f); return i; }
   const HUES = ["#3b5bfd", "#7c5cff", "#0ea5a4", "#e0479e", "#f59e0b", "#12a764", "#f2603d", "#0284c7"];
   const hueFor = (s) => HUES[[...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
   function avatar(name, cls, colour) {
@@ -143,9 +148,19 @@
     } else m.getContainer().classList.add("blank");
     return m;
   }
-  function pinIcon(name, done, sel) {
-    return L.divIcon({ className: "", iconSize: [34, 34], iconAnchor: [17, 40],
-      html: `<div class="pin${done ? " done" : ""}${sel ? " sel" : ""}"><span>${initials(name).replace(/[<>&"]/g, "")}</span></div>` });
+  // A student's pin is a small profile card: initials in their faculty colour, a ring that is
+  // green once visited and orange before, their name and faculty. Zoomed out, only the avatar shows.
+  function pinIcon(st, sel, mini) {
+    // Built as DOM nodes (not an HTML string) so colours are set without inline style attributes,
+    // which the site's Content-Security-Policy forbids.
+    const fc = facColor(st.faculty), name = cleanName(st.full_name);
+    const sub = [st.faculty, st.group_name].filter(Boolean).join(" · ") || "Faculty not set";
+    const av = el("span", { class: "sp-av" }, initials(name), el("span", { class: "sp-cap" }, icon("graduation-cap")));
+    av.style.background = fc;
+    const small = el("small", null, facDot(st.faculty), sub); small.style.color = fc;
+    const card = el("div", { class: `sp${st.last_visit ? " done" : ""}${sel ? " sel" : ""}${mini && !sel ? " mini" : ""}`, title: `${name} · ${sub}` },
+      av, el("span", { class: "sp-tx" }, el("b", null, name), small));
+    return L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: card });
   }
 
   // ------------------------------------------------------------ nearby view
@@ -160,6 +175,7 @@
       L.control.zoom({ position: "topright" }).addTo(N.map);
       N.layer = L.layerGroup().addTo(N.map);
       N.map.on("click", (e) => { if (N.pick) setPos(e.latlng.lat, e.latlng.lng, 0, true); });
+      N.map.on("zoomend moveend", () => layoutPins());
     }
     setTimeout(() => N.map.invalidateSize(), 50);
     if (!N.pick && N.watch === null) startWatch();
@@ -212,7 +228,7 @@
     const ll = [N.pos.lat, N.pos.lon];
     if (!N.me) {
       N.me = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="me-wrap"><div class="me-dot"></div></div>', iconSize: [22, 22] }),
-                             interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(N.map);
+                             interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(N.map);
       N.acc = L.circle(ll, { radius: 1, stroke: false, fillColor: "#3b5bfd", fillOpacity: 0.1, interactive: false }).addTo(N.map);
       N.ring = L.circle(ll, { radius: N.radius, color: "#3b5bfd", weight: 1.5, opacity: .6, dashArray: "6 6", fillColor: "#3b5bfd", fillOpacity: .04, interactive: false }).addTo(N.map);
     }
@@ -242,16 +258,53 @@
     finally { N.busy = false; }
   }
 
+  const miniZoom = () => N.map.getZoom() < 15;
+  // Decide which students get a full name card and which show as a round avatar only, so cards
+  // never pile up: nearest students (and the selected one) get cards first; any card that would
+  // overlap one already placed becomes an avatar. Zooming in spreads them out and reveals more.
+  function layoutPins() {
+    const zoomedOut = miniZoom(), placed = [];
+    const hit = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const order = [...N.list].sort((a, b) => ((N.current && b.id === N.current.id) - (N.current && a.id === N.current.id)) || a.distance - b.distance);
+    for (const st of order) {
+      const pt = N.map.latLngToContainerPoint([st.lat, st.lon]);
+      const sel = N.current && N.current.id === st.id;
+      const text = Math.max(cleanName(st.full_name).length * 7, ([st.faculty, st.group_name].filter(Boolean).join(" · ") || "Faculty not set").length * 6);
+      const w = 56 + Math.min(170, text), card = { x1: pt.x - w / 2, x2: pt.x + w / 2, y1: pt.y - 56, y2: pt.y - 6 };
+      let mini = zoomedOut && !sel;
+      if (!mini && !sel && hit(card)) mini = true;
+      placed.push(mini ? { x1: pt.x - 17, x2: pt.x + 17, y1: pt.y - 46, y2: pt.y - 8 } : card);
+      if (st._mini !== mini || st._sel !== sel) {
+        st._mini = mini; st._sel = sel;
+        const m = N.markers[st.id];
+        if (m) { m.setIcon(pinIcon(st, sel, mini)); m.setZIndexOffset(sel ? 1000 : mini ? 0 : 100); }
+      }
+    }
+  }
   function drawMarkers() {
     N.layer.clearLayers(); N.markers = {};
     for (const s of N.list) {
-      const m = L.marker([s.lat, s.lon], { icon: pinIcon(s.full_name, !!s.last_visit, N.current && N.current.id === s.id), riseOnHover: true }).addTo(N.layer);
-      m.bindTooltip(s.full_name.replace(/\s*\(demo\)/, ""), { direction: "top", offset: [0, -36] });
+      const sel = N.current && N.current.id === s.id;
+      s._mini = undefined;
+      const m = L.marker([s.lat, s.lon], { icon: pinIcon(s, sel, true), zIndexOffset: sel ? 1000 : 0, keyboard: false }).addTo(N.layer);
       m.on("click", () => openStudent(s));
       N.markers[s.id] = m;
     }
     const todo = N.list.filter((s) => !s.last_visit).length;
     $("#st-in").textContent = N.list.length; $("#st-todo").textContent = todo; $("#st-done").textContent = N.list.length - todo;
+    layoutPins(); drawLegend();
+  }
+  function refreshPin(s) { if (s && N.markers[s.id]) layoutPins(); }
+  function drawLegend() {
+    const box = $("#legend"), counts = {};
+    for (const s of N.list) counts[s.faculty || ""] = (counts[s.faculty || ""] || 0) + 1;
+    const facs = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    if (!facs.length) { show(box, false); return; }
+    const ring = (c) => { const r = el("span", { class: "ring" }); r.style.borderColor = c; return r; };
+    box.replaceChildren(el("h4", null, icon("school"), "Faculties nearby"),
+      ...facs.map((f) => el("div", null, facDot(f), `${f || "Not set"} · ${counts[f]}`)),
+      el("div", { class: "st" }, el("span", { class: "row" }, ring("var(--todo)"), "To visit"), el("span", { class: "row" }, ring("var(--done)"), "Visited")));
+    show(box);
   }
 
   function renderList() {
@@ -268,11 +321,12 @@
       const arrow = icon("navigation-2"); arrow.style.transform = `rotate(${s.bearing}deg)`;
       const li = el("li", { tabindex: "0", class: N.current && N.current.id === s.id ? "sel" : "",
           onclick: () => openStudent(s), onkeydown: (e) => { if (e.key === "Enter") openStudent(s); },
-          onmouseenter: () => N.markers[s.id] && N.markers[s.id].openTooltip(), onmouseleave: () => N.markers[s.id] && N.markers[s.id].closeTooltip() },
-        avatar(s.full_name, s.last_visit ? "done" : "todo"),
+          onmouseenter: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(900); }, onmouseleave: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(s._mini ? 0 : 100); } },
+        avatar(cleanName(s.full_name), s.last_visit ? "done" : "todo", facColor(s.faculty)),
         el("div", { class: "who" },
-          el("div", { class: "name" }, s.full_name),
-          el("div", { class: "sub" }, s.last_visit ? `Visited ${relTime(s.last_visit)}` : [s.group_name, s.address].filter(Boolean).join(" · "))),
+          el("div", { class: "name" }, cleanName(s.full_name)),
+          el("div", { class: "fac" }, facDot(s.faculty), [s.faculty || "Faculty not set", s.group_name].filter(Boolean).join(" · ")),
+          el("div", { class: "sub" }, s.last_visit ? `Visited ${relTime(s.last_visit)}` : s.address || "")),
         el("div", { class: "dist" }, el("b", null, fmtDist(s.distance)), el("span", { class: "dir" }, arrow, dirName(s.bearing))));
       li.style.animationDelay = Math.min(i, 12) * 25 + "ms";
       ul.append(li);
@@ -286,14 +340,14 @@
   }
 
   async function openStudent(s) {
-    const prev = N.current; N.current = s;
-    if (prev && N.markers[prev.id]) N.markers[prev.id].setIcon(pinIcon(prev.full_name, !!prev.last_visit, false));
-    if (N.markers[s.id]) N.markers[s.id].setIcon(pinIcon(s.full_name, !!s.last_visit, true));
+    N.current = s; layoutPins();
     try {
       const d = await api("GET", `/api/students/${s.id}`);
       const done = d.visits.length > 0;
-      $("#d-avatar").replaceWith(Object.assign(avatar(d.full_name, "xl " + (done ? "done" : "todo")), { id: "d-avatar" }));
-      $("#d-name").textContent = d.full_name;
+      $("#d-avatar").replaceWith(Object.assign(avatar(cleanName(d.full_name), "xl " + (done ? "done" : "todo"), facColor(d.faculty)), { id: "d-avatar" }));
+      $("#d-name").textContent = cleanName(d.full_name);
+      const fac = $("#d-fac"); fac.style.color = facColor(d.faculty);
+      fac.replaceChildren(icon("graduation-cap"), d.faculty || "Faculty not set");
       $("#d-group").textContent = d.group_name || "No group"; $("#d-no").textContent = d.student_no;
       const st = $("#d-status"); st.className = "status-pill " + (done ? "done" : "todo"); st.textContent = done ? "Visited" : "Not visited";
       fillDirection(s);
@@ -315,8 +369,7 @@
     } catch (e) { toast(e.message); }
   }
   $("#b-close").addEventListener("click", () => {
-    if (N.current && N.markers[N.current.id]) N.markers[N.current.id].setIcon(pinIcon(N.current.full_name, !!N.current.last_visit, false));
-    N.current = null; show($("#p-detail"), false); show($("#p-list")); renderList();
+    N.current = null; layoutPins(); show($("#p-detail"), false); show($("#p-list")); renderList();
   });
   $("#f-visit").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -373,13 +426,14 @@
     try {
       const r = await api("GET", "/api/admin/students?q=" + encodeURIComponent($("#s-q").value));
       $("#s-count").textContent = `${r.total} students · ${r.no_location} without a location`;
+      A.facs = r.students.map((x) => x.faculty).filter(Boolean);
       const tb = $("#s-rows"); tb.replaceChildren();
       if (!r.students.length) tb.append(el("tr", null, el("td", { colspan: "5", class: "empty" }, "No students found")));
       for (const s of r.students) {
         tb.append(el("tr", null,
-          el("td", null, el("div", { class: "person" }, avatar(s.full_name, "", hueFor(s.group_name || s.full_name)),
+          el("td", null, el("div", { class: "person" }, avatar(cleanName(s.full_name), "", facColor(s.faculty)),
             el("div", null, el("b", null, s.full_name), el("small", null, s.student_no)))),
-          el("td", null, s.group_name ? el("span", { class: "chip" }, s.group_name) : "—"),
+          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"), s.group_name ? el("small", { class: "muted" }, s.group_name) : null),
           el("td", { class: "muted" }, s.address || "—"),
           el("td", null, s.lat === null ? el("span", { class: "warn-text" }, icon("map-pin"), "Missing") : el("span", { class: "ok-text" }, icon("check"), "Placed")),
           el("td", { class: "td-actions" }, el("button", { class: "btn sm", onclick: () => editStudent(s) }, icon("pencil"), "Edit"))));
@@ -392,8 +446,9 @@
     A.editing = s;
     const f = $("#f-student"); f.reset();
     $("#ed-title").textContent = s ? "Edit student" : "Add student";
-    for (const k of ["student_no", "full_name", "group_name", "phone", "address", "lat", "lon", "notes"])
+    for (const k of ["student_no", "full_name", "faculty", "group_name", "phone", "address", "lat", "lon", "notes"])
       f[k].value = s && s[k] !== null && s[k] !== undefined ? s[k] : "";
+    $("#faculty-list").replaceChildren(...[...new Set(A.facs || [])].map((x) => el("option", { value: x })));
     f.student_no.readOnly = !!s;
     show($("#b-delete"), !!s); $("#e-student").textContent = "";
     openDrawer(true);
@@ -408,7 +463,7 @@
     const f = $("#f-student"), lat = parseFloat(f.lat.value), lon = parseFloat(f.lon.value);
     if (A.pin) { A.map.removeLayer(A.pin); A.pin = null; }
     if (isFinite(lat) && isFinite(lon)) {
-      A.pin = L.marker([lat, lon], { icon: pinIcon(f.full_name.value || "?", false, false) }).addTo(A.map);
+      A.pin = L.marker([lat, lon], { icon: pinIcon({ full_name: f.full_name.value || "New student", faculty: f.faculty.value, group_name: f.group_name.value }, false, false) }).addTo(A.map);
       if (centre) A.map.setView([lat, lon], 16);
     } else if (centre) A.map.setView(CENTRE, 13);
   }
@@ -419,7 +474,7 @@
   $("#f-student").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target, body = {};
-    for (const k of ["student_no", "full_name", "group_name", "phone", "address", "lat", "lon", "notes"]) body[k] = f[k].value;
+    for (const k of ["student_no", "full_name", "faculty", "group_name", "phone", "address", "lat", "lon", "notes"]) body[k] = f[k].value;
     try {
       const r = await api("POST", "/api/admin/students", body);
       toast(r.result === "added" ? "Student added" : "Changes saved"); openDrawer(false); loadStudents();
@@ -441,7 +496,7 @@
   $("#b-export").addEventListener("click", () => { location.href = "/api/admin/export"; });
 
   $("#b-template").addEventListener("click", () => {
-    const csv = "﻿student_no,full_name,group_name,phone,address,lat,lon,notes\nST-001,Karimov Aziz,TL-21,+998 90 123 45 67,\"Bobur shoh ko'chasi, 54\",40.78361,72.34452,\n";
+    const csv = "﻿student_no,full_name,faculty,group_name,phone,address,lat,lon,notes\nST-001,Karimov Aziz,Transport and logistics,TL-21,+998 90 123 45 67,\"Bobur shoh ko'chasi, 54\",40.78361,72.34452,\n";
     const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "students-template.csv" });
     document.body.append(a); a.click(); a.remove();
   });

@@ -112,10 +112,10 @@ function distBearing(lat1, lon1, lat2, lon2) {
 }
 
 // ---------------------------------------------------------------- students: validation + import mapping
-const FIELDS = ["student_no", "full_name", "group_name", "phone", "address", "lat", "lon", "notes"];
+const FIELDS = ["student_no", "full_name", "faculty", "group_name", "phone", "address", "lat", "lon", "notes"];
 function cleanStudent(d) {
   const s = {};
-  for (const k of ["student_no", "full_name", "group_name", "phone", "address", "notes"]) s[k] = String(d[k] ?? "").trim().slice(0, 500);
+  for (const k of ["student_no", "full_name", "faculty", "group_name", "phone", "address", "notes"]) s[k] = String(d[k] ?? "").trim().slice(0, 500);
   if (!s.student_no || !s.full_name) throw new HttpError(400, "Student number and full name are required");
   for (const k of ["lat", "lon"]) {
     const v = d[k];
@@ -136,6 +136,7 @@ function upsert(store, s) {
 const ALIASES = {
   student_no: ["student_no", "student number", "student id", "id", "no", "talaba id", "id raqam", "номер"],
   full_name: ["full_name", "full name", "name", "fio", "f.i.o", "ism familiya", "фио", "ism"],
+  faculty: ["faculty", "fakultet", "fakulteti", "факультет", "department", "kafedra"],
   group_name: ["group_name", "group", "guruh", "группа"],
   phone: ["phone", "telefon", "tel", "телефон"],
   address: ["address", "manzil", "адрес"],
@@ -277,7 +278,7 @@ export default async (req, context) => {
       for (const s of st.list) {
         if (s.lat === null) continue;
         const [d, b] = distBearing(lat, lon, s.lat, s.lon);
-        if (d <= r) out.push({ id: s.id, student_no: s.student_no, full_name: s.full_name, group_name: s.group_name, address: s.address,
+        if (d <= r) out.push({ id: s.id, student_no: s.student_no, full_name: s.full_name, faculty: s.faculty || "", group_name: s.group_name, address: s.address,
           lat: s.lat, lon: s.lon, distance: Math.round(d), bearing: Math.round(b), last_visit: last[s.id] || null });
       }
       out.sort((a, b) => a.distance - b.distance);
@@ -322,7 +323,7 @@ export default async (req, context) => {
     if (p === "/api/admin/students" && m === "GET") {
       const q = (url.searchParams.get("q") || "").trim().toLowerCase();
       const st = await db.get("students", { list: [] });
-      const rows = st.list.filter((s) => !q || [s.student_no, s.full_name, s.group_name, s.address].join(" ").toLowerCase().includes(q))
+      const rows = st.list.filter((s) => !q || [s.student_no, s.full_name, s.faculty, s.group_name, s.address].join(" ").toLowerCase().includes(q))
         .sort((a, b) => (a.group_name + a.full_name).localeCompare(b.group_name + b.full_name)).slice(0, 500);
       return reply({ students: rows, total: st.list.length, no_location: st.list.filter((s) => s.lat === null).length });
     }
