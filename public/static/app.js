@@ -102,8 +102,10 @@
     showAuth("#f-setup");
     try {
       const r = await api("GET", `/api/setup/${encodeURIComponent(token)}`);
-      $("#setup-title").textContent = r.first ? "Set up the first admin" : r.existing ? "Add a passkey on this device" : "Create your passkey";
-      $("#setup-sub").textContent = `For ${r.full_name || r.username} (${r.username}). This link works once.`;
+      $("#setup-title").textContent = r.first ? "Set up the first admin" : r.recovery ? "Recover the admin account" : r.existing ? "Add a passkey on this device" : "Create your passkey";
+      $("#setup-sub").textContent = r.recovery
+        ? `For ${r.full_name || r.username} (${r.username}). This replaces the old passkeys. Remove SV_SETUP_KEY in Netlify afterwards.`
+        : `For ${r.full_name || r.username} (${r.username}). This link works once.`;
     } catch (e) {
       $("#setup-title").textContent = "This link has been used";
       $("#setup-sub").textContent = e.message;
@@ -335,7 +337,7 @@
     student_added: "Added student", student_updated: "Edited student", student_deleted: "Deleted student",
     user_created: "Created account", user_reset: "Reset account", user_disable: "Disabled account",
     user_enable: "Enabled account", user_link: "Made a setup link", setup: "First admin set up",
-    passkey_added: "Added a passkey"
+    passkey_added: "Added a passkey", admin_recovered: "Admin recovered (setup key)"
   };
   const actionDot = (a) => /fail|block|delete|disable|reset/.test(a) ? "warn" : /visit|login$|added/.test(a) ? "ok" : "";
 

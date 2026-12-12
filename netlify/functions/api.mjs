@@ -72,8 +72,14 @@ async function load(req) {
 async function findSetup(token) {
   const all = await users();
   const setupKey = E("SV_SETUP_KEY");
-  if (setupKey && setupKey.length >= 24 && token === setupKey && all.list.length === 0)
-    return { first: true, user: { id: 1, username: "admin", full_name: "Administrator", role: "admin", creds: [] } };
+  if (setupKey && setupKey.length >= 24 && token === setupKey) {
+    if (all.list.length === 0)
+      return { first: true, user: { id: 1, username: "admin", full_name: "Administrator", role: "admin", creds: [] } };
+    // Recovery: while SV_SETUP_KEY is set, it can give the first admin a fresh passkey
+    // (for example after the site's address changed). Delete the key again afterwards.
+    const admin = all.list.filter((x) => x.role === "admin" && x.active).sort((a, b) => a.id - b.id)[0];
+    if (admin) return { first: false, recovery: true, user: admin };
+  }
   const h = sha256(token);
   const u = all.list.find((x) => x.setup && x.setup.hash === h && x.active);
   return u ? { first: false, user: u } : null;
@@ -167,7 +173,8 @@ export default async (req, context) => {
     if ((mm = p.match(/^\/api\/setup\/([\w-]{20,})$/)) && m === "GET") {
       const s = await findSetup(mm[1]);
       if (!s) { await addFail("setup:" + ctx.ip); throw new HttpError(404, "This setup link isn't valid any more. Ask your admin for a new one."); }
-      return json({ username: s.user.username, full_name: s.user.full_name, first: s.first, existing: (s.user.creds || []).length });
+      return json({ username: s.user.username, full_name: s.user.full_name, first: s.first, recovery: !!s.recovery,
+        existing: s.recovery ? 0 : (s.user.creds || []).length });
     }
     if ((mm = p.match(/^\/api\/setup\/([\w-]{20,})\/options$/)) && m === "POST") {
       if (await tooMany("setup:" + ctx.ip)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.");
@@ -202,13 +209,15 @@ export default async (req, context) => {
           d.list.push(x);
         } else {
           x = d.list.find((y) => y.id === s.user.id);
-          if (!x || !x.setup || x.setup.hash !== sha256(mm[1])) throw new HttpError(404, "This setup link isn't valid any more.");
+          if (!x) throw new HttpError(404, "This setup link isn't valid any more.");
+          if (s.recovery) { x.creds = []; x.sv++; }               // old passkeys are replaced, other sessions signed out
+          else if (!x.setup || x.setup.hash !== sha256(mm[1])) throw new HttpError(404, "This setup link isn't valid any more.");
         }
         x.creds = (x.creds || []).concat(cred);
         x.setup = null;                                           // the link works once
         return { ...x };
       });
-      await audit(ctx, u, s.first ? "setup" : "passkey_added", cred.name);
+      await audit(ctx, u, s.first ? "setup" : s.recovery ? "admin_recovered" : "passkey_added", cred.name);
       return json({ ok: true }, 200, { "set-cookie": [await sessionCookie(u), clearChal()] });
     }
 

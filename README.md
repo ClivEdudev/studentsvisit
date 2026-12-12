@@ -26,6 +26,12 @@ A private web app for institute staff. Staff open it on their phone, and it list
 2. **Add the environment variables** under Site configuration → Environment variables: `SV_DATA_KEY`, `SV_SESSION_SECRET` and `SV_SETUP_KEY`. `npm run secrets` makes fresh values. Then redeploy so the functions pick them up.
 3. **Create the first admin.** On your own phone, open `https://<your-site>.netlify.app/setup/<SV_SETUP_KEY>` and press **Create passkey**. This link only works while there are no accounts.
 4. **Delete `SV_SETUP_KEY`** and redeploy.
+
+**Locked out, or renamed the site?** A passkey only works on the exact address where it was created, so renaming the site (or moving to a custom domain) makes every passkey stop working. To recover:
+1. Add `SV_SETUP_KEY` again, with any new random value of 24+ characters, and redeploy.
+2. Open `https://<site>/setup/<that value>` to give the first admin a new passkey. Old passkeys are removed and old sessions are signed out.
+3. Delete `SV_SETUP_KEY` again and redeploy.
+4. Then use **Reset** on each staff account and send them new setup links.
 5. **Add staff:** Admin → Staff accounts → Create. Send the setup link privately.
 
 **Keep these safe:**
