@@ -1,0 +1,40 @@
+# Downloads the Andijan street map (OpenStreetMap data via Protomaps) and saves it
+# as public/map.pmtiles, which the app serves itself. Run it again from the
+# Actions tab ("Update map" → Run workflow) whenever you want fresher streets.
+name: Update map
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/map.yml"]
+permissions:
+  contents: write
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pmtiles tool
+        run: |
+          URL=$(curl -s https://api.github.com/repos/protomaps/go-pmtiles/releases/latest | jq -r '.assets[] | select(.name | test("Linux_x86_64.tar.gz$")) | .browser_download_url')
+          curl -sL "$URL" | tar xz pmtiles
+          ./pmtiles version
+      - name: Cut out the Andijan region
+        run: |
+          BUILD=$(curl -s https://build-metadata.protomaps.dev/builds.json | jq -r 'map(.key) | sort | last')
+          case "$BUILD" in *.pmtiles) ;; *) BUILD="$BUILD.pmtiles";; esac
+          echo "Using build $BUILD"
+          BBOX=71.80,40.40,73.20,41.10
+          ./pmtiles extract "https://build.protomaps.com/$BUILD" public/map.pmtiles --bbox=$BBOX --maxzoom=15
+          SIZE=$(stat -c %s public/map.pmtiles)
+          if [ "$SIZE" -gt 90000000 ]; then
+            echo "Too big for GitHub ($SIZE bytes), retrying with less detail"
+            ./pmtiles extract "https://build.protomaps.com/$BUILD" public/map.pmtiles --bbox=$BBOX --maxzoom=14
+          fi
+          ls -lh public/map.pmtiles
+      - name: Save it to the repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898900+github-actions[bot]@users.noreply.github.com"
+          git add public/map.pmtiles
+          git diff --cached --quiet && echo "Map unchanged" || git commit -m "Update Andijan street map"
+          git push
