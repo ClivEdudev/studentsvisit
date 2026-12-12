@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#1f5c46">
 <title>Student visits</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,16 +20,16 @@
   <aside class="auth-hero">
     <div class="logo"><span class="logo-mark"><svg><use href="/static/icons.svg#i-map-pinned"/></svg></span><span class="app-name">Student visits</span></div>
     <div class="hero-copy">
-      <p class="eyebrow">Staff only</p>
-      <h1>See which students live <em>near you</em>, wherever you are.</h1>
+      <p class="eyebrow"><svg><use href="/static/icons.svg#i-graduation-cap"/></svg>For institute staff</p>
+      <h1>Know which students live <em>near you</em>, and go say hello.</h1>
+      <img class="hero-art" src="/static/hero-map.svg" alt="Illustrated neighbourhood map with the institute, students' homes and a dotted walking route" width="560" height="440">
       <ul class="hero-points">
         <li><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Sign in with your fingerprint or face. No passwords</li>
-        <li><svg><use href="/static/icons.svg#i-users"/></svg>Only people the admin adds can get in</li>
-        <li><svg><use href="/static/icons.svg#i-shield-check"/></svg>Student records are encrypted at rest</li>
-        <li><svg><use href="/static/icons.svg#i-scroll-text"/></svg>Every record opened is logged</li>
+        <li><svg><use href="/static/icons.svg#i-users"/></svg>Only staff the admin adds can get in</li>
+        <li><svg><use href="/static/icons.svg#i-scroll-text"/></svg>Student records are encrypted, and every view is logged</li>
       </ul>
     </div>
-    <p class="hero-foot">No Google. No Yandex. No trackers.</p>
+    <p class="hero-foot">Map data © OpenStreetMap contributors · No trackers</p>
   </aside>
 
   <section class="auth-side">
@@ -95,6 +95,7 @@
           <p class="loc"><span class="pulse" id="loc-dot"></span><span id="status">Finding your location…</span></p>
         </div>
       </div>
+      <div id="lochelp" class="lochelp hidden" role="alert"></div>
       <div class="stats">
         <div><b id="st-in">0</b><span>in range</span></div>
         <div class="todo"><b id="st-todo">0</b><span>to visit</span></div>

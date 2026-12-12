@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 440" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- city blocks -->
+  <g fill="#ebe4d3">
+    <rect x="20" y="20" width="150" height="110" rx="10"/>
+    <rect x="200" y="20" width="160" height="110" rx="10"/>
+    <rect x="390" y="20" width="150" height="110" rx="10"/>
+    <rect x="20" y="160" width="150" height="120" rx="10"/>
+    <rect x="390" y="160" width="150" height="120" rx="10"/>
+    <rect x="20" y="310" width="150" height="110" rx="10"/>
+    <rect x="200" y="310" width="160" height="110" rx="10"/>
+    <rect x="390" y="310" width="150" height="110" rx="10"/>
+  </g>
+  <!-- park in the middle block -->
+  <rect x="200" y="160" width="160" height="120" rx="10" fill="#d9e6cf"/>
+  <g fill="#b7cfa6">
+    <circle cx="232" cy="190" r="13"/><circle cx="330" cy="252" r="15"/><circle cx="322" cy="188" r="10"/><circle cx="240" cy="252" r="9"/>
+  </g>
+  <!-- roads -->
+  <g stroke="#fbf8f1" stroke-width="10">
+    <path d="M0 145 H560"/><path d="M0 295 H560"/><path d="M185 0 V440"/><path d="M375 0 V440"/>
+  </g>
+
+  <!-- the institute -->
+  <g transform="translate(232 186)">
+    <path d="M-2 40 L48 14 L98 40 Z" fill="#1f5c46" stroke="#1d1b16" stroke-width="2.5"/>
+    <rect x="8" y="40" width="80" height="50" fill="#fbf8f1" stroke="#1d1b16" stroke-width="2.5"/>
+    <g stroke="#1d1b16" stroke-width="2.5"><path d="M24 46 V84"/><path d="M40 46 V84"/><path d="M56 46 V84"/><path d="M72 46 V84"/></g>
+    <rect x="40" y="66" width="16" height="24" fill="#1f5c46" stroke="#1d1b16" stroke-width="2.5"/>
+    <path d="M48 14 V-10" stroke="#1d1b16" stroke-width="2.5"/>
+    <path d="M48 -10 L68 -4 L48 2 Z" fill="#e3a72f" stroke="#1d1b16" stroke-width="2"/>
+  </g>
+
+  <!-- dotted visiting route from the institute to the homes -->
+  <path d="M280 276 V295 H375 V230 H452" stroke="#1d1b16" stroke-width="2.5" stroke-dasharray="2 8"/>
+  <path d="M232 266 H185 V355 H110" stroke="#1d1b16" stroke-width="2.5" stroke-dasharray="2 8"/>
+  <path d="M300 186 V145 H452 V96" stroke="#1d1b16" stroke-width="2.5" stroke-dasharray="2 8"/>
+
+  <!-- homes -->
+  <g stroke="#1d1b16" stroke-width="2.5">
+    <g transform="translate(436 206)"><path d="M0 18 L16 4 L32 18" fill="#e4572e"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/><rect x="13" y="26" width="7" height="12" fill="#1d1b16"/></g>
+    <g transform="translate(90 330)"><path d="M0 18 L16 4 L32 18" fill="#e3a72f"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/><rect x="13" y="26" width="7" height="12" fill="#1d1b16"/></g>
+    <g transform="translate(436 56)"><path d="M0 18 L16 4 L32 18" fill="#2f9e5b"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/><rect x="13" y="26" width="7" height="12" fill="#1d1b16"/></g>
+    <g transform="translate(60 60)" opacity=".55"><path d="M0 18 L16 4 L32 18" fill="#ebe4d3"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/></g>
+    <g transform="translate(250 345)" opacity=".55"><path d="M0 18 L16 4 L32 18" fill="#ebe4d3"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/></g>
+    <g transform="translate(470 350)" opacity=".55"><path d="M0 18 L16 4 L32 18" fill="#ebe4d3"/><rect x="4" y="18" width="24" height="20" fill="#fbf8f1"/></g>
+  </g>
+
+  <!-- student pins above the homes -->
+  <g font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">
+    <g transform="translate(452 186)">
+      <circle r="15" fill="#fbf8f1" stroke="#e4572e" stroke-width="3"/><circle r="11" fill="#7a4fd6"/><text y="4" fill="#fff">AK</text>
+    </g>
+    <g transform="translate(106 310)">
+      <circle r="15" fill="#fbf8f1" stroke="#e4572e" stroke-width="3"/><circle r="11" fill="#0f766e"/><text y="4" fill="#fff">DY</text>
+    </g>
+    <g transform="translate(452 36)">
+      <circle r="15" fill="#fbf8f1" stroke="#2f9e5b" stroke-width="3"/><circle r="11" fill="#a16207"/><text y="4" fill="#fff">MS</text>
+    </g>
+  </g>
+
+  <!-- the staff member, walking -->
+  <g transform="translate(375 262)">
+    <circle r="16" fill="#1f5c46" opacity=".18"/>
+    <circle r="8" fill="#1f5c46" stroke="#fbf8f1" stroke-width="3"/>
+  </g>
+
+  <!-- compass -->
+  <g transform="translate(520 400)" stroke="#1d1b16" stroke-width="2">
+    <circle r="16" fill="#fbf8f1"/>
+    <path d="M0 -11 L4 0 L0 11 L-4 0 Z" fill="#1d1b16"/>
+    <path d="M0 -11 L4 0 L-4 0 Z" fill="#e4572e"/>
+  </g>
+</svg>

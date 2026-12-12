@@ -60,11 +60,11 @@
     return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase();
   }
   // Each faculty gets its own colour (never the green/orange used for visited / to visit).
-  const FAC_HUES = ["#3b5bfd", "#7c5cff", "#0ea5a4", "#d946ef", "#0284c7", "#a16207", "#be123c", "#4f46e5", "#0f766e", "#9333ea"];
+  const FAC_HUES = ["#0f766e", "#7a4fd6", "#a16207", "#be123c", "#334155", "#9d174d", "#0e7490", "#b45309", "#5b4636", "#6d28d9"];
   const facColor = (f) => f ? FAC_HUES[[...String(f).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % FAC_HUES.length] : "#64748b";
   const cleanName = (n) => String(n || "").replace(/\s*\(demo\)\s*/i, "").trim();
   function facDot(f) { const i = el("i"); i.style.background = facColor(f); return i; }
-  const HUES = ["#3b5bfd", "#7c5cff", "#0ea5a4", "#e0479e", "#f59e0b", "#12a764", "#f2603d", "#0284c7"];
+  const HUES = ["#1f5c46", "#7a4fd6", "#0f766e", "#9d174d", "#a16207", "#5b4636", "#be123c", "#0e7490"];
   const hueFor = (s) => HUES[[...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
   function avatar(name, cls, colour) {
     const a = el("span", { class: "avatar " + (cls || "") }, initials(name));
@@ -183,15 +183,65 @@
 
   function setStatus(text, live) { $("#status").textContent = text; $("#loc-dot").classList.toggle("live", !!live); }
 
-  function startWatch() {
-    if (!("geolocation" in navigator)) { setStatus("Location isn't available here. Choose a point on the map."); return; }
-    setStatus("Finding your location…");
-    N.watch = navigator.geolocation.watchPosition(
-      (p) => setPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false),
-      (err) => setStatus(err.code === 1 ? "Location is blocked. Allow it, or choose a point on the map." : "No GPS signal yet. Try outside, or choose a point on the map."),
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  // Finding the phone's position. Two steps, because high-accuracy GPS can take a long time
+  // indoors (or never answer on a laptop): first a quick approximate fix from Wi-Fi/cell towers,
+  // then a sharper GPS fix that keeps updating as the person walks.
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/.test(ua), isAndroid = /Android/.test(ua);
+  function locHelp(kind) {
+    const box = $("#lochelp");
+    if (!kind) { show(box, false); return; }
+    const steps = kind === "denied"
+      ? (isIOS ? ["Open Settings → Privacy & Security → Location Services and turn it on.",
+                  "In the same list, tap Safari Websites (or Chrome) → While Using the App.",
+                  "Come back here and press Try again."]
+        : isAndroid ? ["Tap the icon left of the web address → Permissions (or Site settings) → Location → Allow.",
+                       "Make sure Location is on in the phone's quick settings.",
+                       "Press Try again."]
+        : ["Click the icon left of the web address → Site settings → Location → Allow.",
+           "Then press Try again. On a laptop, choosing a point on the map often works better."])
+      : ["Turn on Location (GPS) in your phone's quick settings.",
+         "Step outside or near a window: GPS is weak deep inside buildings.",
+         "Press Try again, or choose a point on the map instead."];
+    box.replaceChildren(
+      el("b", null, kind === "denied" ? "Location is blocked for this site" : kind === "insecure" ? "Location needs a secure (https) address" : "Your phone hasn't found its position yet"),
+      kind === "insecure" ? null : el("ol", null, steps.map((t) => el("li", null, t))),
+      el("div", { class: "row" },
+        el("button", { class: "btn sm primary", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Try again"),
+        el("button", { class: "btn sm", type: "button", onclick: () => $("#b-pick").click() }, icon("crosshair"), "Choose on map")));
+    show(box);
   }
-  function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; }
+  function startWatch() {
+    if (!window.isSecureContext) { setStatus("Location needs https."); locHelp("insecure"); return; }
+    if (!("geolocation" in navigator)) { setStatus("This browser can't share location."); locHelp("unavailable"); return; }
+    setStatus("Finding your location…");
+    let gotFix = false;
+    const ok = (p, precise) => {
+      gotFix = true; locHelp(null);
+      if (!precise && N.pos && !N.pos.manual && N.pos.acc && N.pos.acc <= p.coords.accuracy) return; // keep the better fix
+      setPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false);
+    };
+    const fail = (err) => {
+      if (err.code === 1) { setStatus("Location is blocked."); locHelp("denied"); stopWatch(); return; }
+      if (!gotFix) { setStatus("Still searching for your position…"); if (err.code === 2 || N.triedCoarse) locHelp("unavailable"); }
+    };
+    // 1. quick approximate position
+    navigator.geolocation.getCurrentPosition((p) => ok(p, false), (e) => { N.triedCoarse = true; fail(e); },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+    // 2. precise, continuous position
+    N.watch = navigator.geolocation.watchPosition((p) => ok(p, true), fail,
+      { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 });
+    // If nothing at all arrives within 25 s, say so instead of waiting forever.
+    clearTimeout(N.locTimer);
+    N.locTimer = setTimeout(() => { if (!gotFix && !N.pick) { setStatus("Still searching for your position…"); locHelp("unavailable"); } }, 25000);
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: "geolocation" }).then((st) => {
+        if (st.state === "denied") { setStatus("Location is blocked."); locHelp("denied"); }
+        st.onchange = () => { if (st.state === "granted" && !gotFix) { stopWatch(); startWatch(); } };
+      }).catch(() => {});
+    }
+  }
+  function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; clearTimeout(N.locTimer); }
 
   $("#b-locate").addEventListener("click", () => {
     N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
@@ -200,7 +250,7 @@
   });
   $("#b-pick").addEventListener("click", () => {
     N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
-    stopWatch(); show($("#pickhint")); setStatus("Choose a point on the map");
+    stopWatch(); locHelp(null); show($("#pickhint")); setStatus("Choose a point on the map");
     $("#v-map").classList.remove("full");
   });
   $$(".radius button").forEach((c) => c.addEventListener("click", () => {
@@ -229,8 +279,8 @@
     if (!N.me) {
       N.me = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="me-wrap"><div class="me-dot"></div></div>', iconSize: [22, 22] }),
                              interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(N.map);
-      N.acc = L.circle(ll, { radius: 1, stroke: false, fillColor: "#3b5bfd", fillOpacity: 0.1, interactive: false }).addTo(N.map);
-      N.ring = L.circle(ll, { radius: N.radius, color: "#3b5bfd", weight: 1.5, opacity: .6, dashArray: "6 6", fillColor: "#3b5bfd", fillOpacity: .04, interactive: false }).addTo(N.map);
+      N.acc = L.circle(ll, { radius: 1, stroke: false, fillColor: "#1f5c46", fillOpacity: 0.1, interactive: false }).addTo(N.map);
+      N.ring = L.circle(ll, { radius: N.radius, color: "#1f5c46", weight: 1.5, opacity: .7, dashArray: "6 6", fillColor: "#1f5c46", fillOpacity: .04, interactive: false }).addTo(N.map);
     }
     N.me.setLatLng(ll); N.acc.setLatLng(ll).setRadius(N.pos.acc || 1); N.ring.setLatLng(ll).setRadius(N.radius);
   }
@@ -243,7 +293,7 @@
   async function fetchNearby(force) {
     if (N.busy) return;
     if (!force && N.lastFetch && moved(N.pos, N.lastFetch) < 30) {
-      setStatus(N.pos.manual ? "Around the chosen point" : `Live · accurate to ${Math.round(N.pos.acc)} m`, !N.pos.manual); return;
+      setStatus(N.pos.manual ? "Around the chosen point" : N.pos.acc > 150 ? `Approximate · within ${fmtDist(N.pos.acc)} (sharpening…)` : `Live · accurate to ${Math.round(N.pos.acc)} m`, !N.pos.manual); return;
     }
     N.busy = true;
     try {
@@ -251,7 +301,7 @@
       const r = await api("GET", `/api/nearby?lat=${p.lat.toFixed(6)}&lon=${p.lon.toFixed(6)}&r=${N.radius}`);
       N.lastFetch = { lat: p.lat, lon: p.lon };
       N.list = r.students;
-      setStatus(p.manual ? "Around the chosen point" : `Live · accurate to ${Math.round(p.acc)} m`, !p.manual);
+      setStatus(p.manual ? "Around the chosen point" : p.acc > 150 ? `Approximate · within ${fmtDist(p.acc)} (sharpening…)` : `Live · accurate to ${Math.round(p.acc)} m`, !p.manual);
       drawMarkers(); renderList();
       if (N.current) { const s = N.list.find((x) => x.id === N.current.id); if (s) { N.current = s; fillDirection(s); } }
     } catch (e) { setStatus(e.message); }
