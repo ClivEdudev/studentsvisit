@@ -32,3 +32,8 @@
   for = "/index.html"
   [headers.values]
     Cache-Control = "no-store"
+
+[[headers]]
+  for = "/map.pmtiles"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

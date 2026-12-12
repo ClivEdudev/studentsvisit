@@ -212,7 +212,7 @@ textarea{resize:vertical}
 .me-wrap::before{content:"";position:absolute;inset:-14px;border-radius:50%;background:var(--accent);opacity:.25;animation:ping 2s var(--ease) infinite}
 
 /* ---------- admin */
-.admin{display:grid;grid-template-columns:240px 1fr;min-height:100%;padding-top:84px}
+.admin{display:grid;grid-template-columns:240px 1fr;align-content:start;min-height:100%;padding-top:84px}
 .side{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:4px;padding:16px 12px 16px 20px}
 .side button{display:flex;align-items:center;gap:11px;font:600 14px var(--font);text-align:left;padding:10px 12px;border-radius:12px;border:0;background:transparent;color:var(--text-2);cursor:pointer}
 .side button:hover{background:var(--surface)}
@@ -310,6 +310,10 @@ textarea{resize:vertical}
   .fabs{bottom:calc(46vh + 14px)}
   .mapview.full .fabs{display:none}
   .cols{grid-template-columns:1fr}
+  .cards{grid-template-columns:1fr 1fr;gap:10px}
+  .stat{padding:14px}
+  .stat b{font-size:26px;margin-top:10px}
+  .side{scrollbar-width:none}
   .grid th:nth-child(3),.grid td:nth-child(3){display:none}
 }
 .linkbox{flex:1 1 260px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0}

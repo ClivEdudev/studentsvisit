@@ -1,4 +1,4 @@
-// Local test server that behaves like Netlify: Edge gate -> static files or the API function.
+// Local test server that behaves like Netlify: static files plus the API function.
 // Data goes to ./.local-data (encrypted). Uses plain http, so cookies drop their "Secure" flag.
 import http from "node:http";
 import fs from "node:fs/promises";
@@ -10,7 +10,6 @@ process.env.SV_LOCAL_DIR ||= path.join(root, ".local-data");
 process.env.SV_INSECURE_DEV = "1";
 process.env.SV_DATA_KEY ||= crypto.createHash("sha256").update("local-dev-only").digest("base64");
 process.env.SV_SESSION_SECRET ||= "local-dev-session-secret-0123456789abcdef";
-process.env.SV_DOOR_SECRET ||= "local-dev-door-secret-0123456789abcdefghij";
 process.env.SV_SETUP_KEY ||= "local-setup-key-0123456789abcdef";
 globalThis.Netlify = { env: { get: (k) => process.env[k] } };
 
