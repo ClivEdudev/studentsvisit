@@ -113,7 +113,7 @@
   function showAuth(which) {
     $$("#topbar, #v-map, #v-admin").forEach((e) => show(e, false));
     show($("#v-login")); browserNotice("#auth-notice");
-    ["#f-login", "#f-setup"].forEach((f) => show($(f), f === which));
+    ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
   }
   function passkeyError(e) {
     if (e && e.name === "NotAllowedError") return "Cancelled, or your device didn't confirm. Try again.";
@@ -210,6 +210,12 @@
       N.layer = L.layerGroup().addTo(N.map);
       N.map.on("click", (e) => { if (N.pick) setPos(e.latlng.lat, e.latlng.lng, 0, true); });
       N.map.on("zoomend moveend", () => layoutPins());
+      const userMoved = () => { N.userMoved = true; };
+      N.map.on("dragstart", userMoved);
+      N.map.getContainer().addEventListener("wheel", userMoved, { passive: true });
+      N.map.getContainer().addEventListener("touchstart", (e) => { if (e.touches.length > 1) userMoved(); }, { passive: true });
+      N.map.getContainer().addEventListener("dblclick", userMoved);
+      $$(".leaflet-control-zoom a").forEach((a) => a.addEventListener("click", userMoved));
     }
     setTimeout(() => N.map.invalidateSize(), 50);
     if (!N.pick && N.watch === null && !N.started) firstLocate();
@@ -229,7 +235,8 @@
       box.classList.add("ask");
       box.replaceChildren(el("b", null, "Find where you are"),
         el("p", null, "Tap the button and allow location when your phone asks. It's only used to list the students around you and is never saved."),
-        el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"));
+        el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"),
+        el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "On a computer? Use my phone's location"));
       show(box); return;
     }
     box.classList.remove("ask");
@@ -250,7 +257,9 @@
       kind === "insecure" ? null : el("ol", null, steps.map((t) => el("li", null, t))),
       el("div", { class: "row" },
         el("button", { class: "btn sm primary", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Try again"),
-        el("button", { class: "btn sm", type: "button", onclick: () => $("#b-pick").click() }, icon("crosshair"), "Choose on map")));
+        el("button", { class: "btn sm", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone"),
+        el("button", { class: "btn sm", type: "button", onclick: () => $("#b-pick").click() }, icon("crosshair"), "Choose on map")),
+      N.lastErr ? el("small", { class: "why" }, "Browser said: " + N.lastErr) : null);
     show(box);
   }
   // Like Google/Yandex Maps in a browser: show the right area at once from the internet connection,
@@ -292,6 +301,7 @@
       setPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false);
     };
     const fail = (err) => {
+      N.lastErr = `${err.code === 1 ? "permission denied" : err.code === 2 ? "position unavailable" : "timed out"}${err.message ? " (" + err.message + ")" : ""}`;
       if (err.code === 1) { setStatus("Location is blocked."); locHelp("denied"); stopWatch(); approxFallback("location is blocked"); return; }
       if (!gotFix) { setStatus("Still searching for your position…"); if (err.code === 2 || N.triedCoarse) { locHelp("unavailable"); approxFallback("still waiting for GPS"); } }
     };
@@ -314,19 +324,20 @@
   function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; clearTimeout(N.locTimer); }
 
   $("#b-locate").addEventListener("click", () => {
-    N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
+    if (PH.token && N.pos && N.pos.source === "phone") { N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15)); return; }
+    stopPhoneShare(); N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
     stopWatch(); startWatch();
-    if (N.pos && !N.pos.manual) N.map.flyTo([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15), { duration: .6 });
+    if (N.pos && !N.pos.manual && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15));
   });
   $("#b-pick").addEventListener("click", () => {
-    N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
+    stopPhoneShare(); N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
     stopWatch(); locHelp(null); show($("#pickhint")); setStatus("Choose a point on the map");
     $("#v-map").classList.remove("full");
   });
   $$(".radius button").forEach((c) => c.addEventListener("click", () => {
     $$(".radius button").forEach((x) => x.classList.toggle("on", x === c));
     N.radius = +c.dataset.r;
-    if (N.pos) { drawMe(); fetchNearby(true); N.map.flyToBounds(N.ring.getBounds(), { padding: [30, 30], duration: .6 }); }
+    if (N.pos) { drawMe(); fetchNearby(true); }
   }));
   $$(".filters .tag").forEach((t) => t.addEventListener("click", () => {
     $$(".filters .tag").forEach((x) => x.classList.toggle("on", x === t));
@@ -340,7 +351,12 @@
     N.pos = { lat, lon, acc, manual, approx: !!approx };
     drawMe();
     if (manual) { show($("#pickhint"), false); }
-    if (first || manual) N.map.flyTo([lat, lon], approx ? 14 : Math.max(N.map.getZoom(), 15), { duration: .6 });
+    // Centre the map only once, on the first real position, and never after the person has moved
+    // the map themselves. The round location button re-centres on request.
+    if (!manual && !N.userMoved && (!N.centered || (N.centered === "approx" && !approx))) {
+      N.map.setView([lat, lon], approx ? 14 : Math.max(N.map.getZoom(), 15), { animate: false });
+      N.centered = approx ? "approx" : "real";
+    }
     fetchNearby(!!manual);
   }
 
@@ -487,7 +503,7 @@
       show($("#p-list"), false); show($("#p-detail"));
       $("#p-detail").scrollTop = 0;
       if (mobile()) $("#v-map").classList.add("full");
-      else N.map.flyTo([s.lat, s.lon], Math.max(N.map.getZoom(), 16), { duration: .5 });
+      else if (!N.map.getBounds().pad(-0.1).contains([s.lat, s.lon])) N.map.panTo([s.lat, s.lon], { animate: true }); // only if off-screen
     } catch (e) { toast(e.message); }
   }
   $("#b-close").addEventListener("click", () => {
@@ -503,6 +519,100 @@
       await openStudent(N.current); fetchNearby(true);
     } catch (e) { toast(e.message); }
   });
+
+  // ------------------------------------------------------------ location from your phone
+  // For computers (no GPS) or browsers that can't locate: show a QR code, open it on the phone,
+  // and the phone's GPS position appears here, updating as you move.
+  const PH = { token: null, timer: null, last: 0 };
+  async function startPhoneShare() {
+    stopPhoneShare(true); stopWatch(); locHelp(null);
+    const box = $("#phonebox");
+    try {
+      const r = await api("POST", "/api/share-start", {});
+      PH.token = r.token;
+      const linkInput = el("input", { value: r.link, readonly: "readonly", class: "linkbox" });
+      box.replaceChildren(el("b", null, "Use your phone's location"),
+        el("div", { class: "qrrow" }, el("img", { src: r.qr, alt: "QR code to open on your phone" }),
+          el("ol", null, el("li", null, "Scan this with your phone's camera."), el("li", null, "Press Start sending my location and allow location."), el("li", null, "Your position appears here and follows you."))),
+        el("p", { class: "fine" }, "No camera? Send yourself this link:"), linkInput,
+        el("p", { class: "live", id: "ph-status" }, el("span", { class: "pulse" }), "Waiting for your phone…"),
+        el("div", { class: "row" }, el("button", { class: "btn sm", type: "button", onclick: () => stopPhoneShare() }, icon("x"), "Stop")));
+      show(box); if (mobile()) $("#v-map").classList.add("full");
+      PH.timer = setInterval(pollPhone, 3000);
+    } catch (e) { toast(e.message); }
+  }
+  async function pollPhone() {
+    if (!PH.token) return;
+    try {
+      const r = await api("GET", `/api/share-poll/${PH.token}`);
+      if (r.expired) { stopPhoneShare(); toast("Phone sharing ended"); return; }
+      if (r.pos && r.pos.at !== PH.last) {
+        PH.last = r.pos.at;
+        const st = $("#ph-status");
+        if (st) st.replaceChildren(el("span", { class: "pulse live" }), `Live from your phone · accurate to ${Math.round(r.pos.acc || 0)} m`);
+        N.pick = false; N.pos = N.pos && N.pos.source === "phone" ? N.pos : null;
+        setPos(r.pos.lat, r.pos.lon, r.pos.acc || 20, false);
+        N.pos.source = "phone";
+        setStatus(`Live from your phone · accurate to ${Math.round(r.pos.acc || 0)} m`, true);
+      }
+    } catch (_) {}
+  }
+  function stopPhoneShare(silent) {
+    if (PH.timer) clearInterval(PH.timer);
+    if (PH.token && !silent) api("POST", `/api/share-stop/${PH.token}`, {}).catch(() => {});
+    PH.token = null; PH.timer = null; PH.last = 0;
+    show($("#phonebox"), false);
+  }
+  $("#b-phone").addEventListener("click", () => startPhoneShare());
+
+  // The phone's side: a page opened from the QR code. No sign-in; the code itself allows only
+  // sending this person's position, for 2 hours.
+  const SH = { token: null, watch: null, lastSent: 0, pending: null };
+  async function showShare(token) {
+    SH.token = token;
+    showAuth("#f-share");
+    try {
+      const r = await api("GET", `/api/share/${encodeURIComponent(token)}`);
+      $("#share-sub").textContent = `Your position will appear on ${r.name ? r.name + "'s" : "your"} computer, on the student map.`;
+    } catch (e) {
+      $("#share-sub").textContent = e.message; show($("#b-share"), false);
+    }
+  }
+  function sendShare(p) {
+    SH.pending = p;
+    const nowMs = Date.now();
+    if (nowMs - SH.lastSent < 3000) return;
+    SH.lastSent = nowMs;
+    const q = SH.pending; SH.pending = null;
+    api("POST", `/api/share/${encodeURIComponent(SH.token)}`, { lat: q.coords.latitude, lon: q.coords.longitude, acc: q.coords.accuracy })
+      .then(() => {
+        const st = $("#share-state");
+        st.replaceChildren(el("b", null, "Sending"), `Accurate to ${Math.round(q.coords.accuracy)} m · updated ${new Date().toLocaleTimeString()}`);
+        show(st);
+      })
+      .catch((e) => { $("#e-share").textContent = e.message; if (/expired/.test(e.message)) stopShare(); });
+  }
+  function stopShare() {
+    if (SH.watch !== null) navigator.geolocation.clearWatch(SH.watch);
+    SH.watch = null; show($("#b-share")); show($("#b-share-stop"), false);
+    const st = $("#share-state"); st.replaceChildren(el("b", null, "Stopped"), "Your computer no longer gets your position."); show(st);
+  }
+  $("#b-share").addEventListener("click", () => {
+    $("#e-share").textContent = "";
+    if (!("geolocation" in navigator)) { $("#e-share").textContent = "This browser can't share location. Open the link in Chrome or Safari."; return; }
+    show($("#b-share"), false); show($("#b-share-stop"));
+    const st = $("#share-state"); st.replaceChildren(el("b", null, "Finding you…"), "Allow location if your phone asks."); show(st);
+    navigator.geolocation.getCurrentPosition(sendShare, () => {}, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+    SH.watch = navigator.geolocation.watchPosition(sendShare, (err) => {
+      if (err.code === 1) {
+        $("#e-share").textContent = IOS ? "Location is blocked. Settings → Privacy & Security → Location Services → Safari Websites → While Using, then try again."
+          : "Location is blocked. Tap the icon left of the address → Permissions → Location → Allow, then try again.";
+        stopShare();
+      }
+    }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 3000 });
+    if (!SH.flush) SH.flush = setInterval(() => { if (SH.pending && SH.watch !== null) sendShare(SH.pending); }, 3500);
+  });
+  $("#b-share-stop").addEventListener("click", stopShare);
 
   // ------------------------------------------------------------ admin
   const A = { map: null, pin: null, editing: null, timer: null };
@@ -731,6 +841,8 @@
   async function boot() {
     const sm = location.pathname.match(/^\/setup\/([\w-]+)$/);
     if (sm) { showSetup(sm[1]); return; }
+    const shm = location.pathname.match(/^\/share\/([\w-]+)$/);
+    if (shm) { showShare(shm[1]); return; }
     let me;
     try { me = await api("GET", "/api/me"); } catch (_) { showAuth("#f-login"); return; }
     ME = me;

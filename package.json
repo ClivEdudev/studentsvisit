@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@netlify/blobs": "^10.0.0",
-    "@simplewebauthn/server": "^14.2.0"
+    "@simplewebauthn/server": "^14.2.0",
+    "qrcode": "^1.5.4"
   }
 }

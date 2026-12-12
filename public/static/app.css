@@ -373,3 +373,11 @@ textarea{resize:vertical}
 .notice{width:100%;max-width:400px;margin:0 auto 14px;background:var(--gold-soft);border:1px solid var(--gold);border-radius:var(--r);padding:12px 14px;font-size:13.5px}
 .panel .notice{max-width:none;margin:12px 0 0}
 .notice p{margin:6px 0 10px;color:var(--text-2)}
+.phonebox{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;font-size:13.5px}
+.phonebox .qrrow{display:flex;gap:14px;align-items:center;margin:10px 0}
+.phonebox img{width:132px;height:132px;border-radius:10px;border:1px solid var(--line);flex:none;background:#fff}
+.phonebox ol{margin:0;padding-left:18px;display:grid;gap:4px;color:var(--text-2)}
+.phonebox .live{display:flex;align-items:center;gap:8px;font-weight:600;margin:8px 0}
+.share-state{background:var(--accent-soft);border-radius:var(--r);padding:14px;margin:12px 0;font-size:14px}
+.share-state b{display:block;font-size:22px;font-family:var(--serif);margin-bottom:2px}
+.lochelp .why{display:block;margin-top:8px;font-size:12px;color:var(--text-3)}

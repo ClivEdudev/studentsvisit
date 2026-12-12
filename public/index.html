@@ -43,6 +43,17 @@
       <p class="fine center">No passkey on this device? Ask your admin for a setup link.</p>
     </div>
 
+    <div id="f-share" class="auth-form hidden">
+      <div class="step-icon"><svg><use href="/static/icons.svg#i-smartphone"/></svg></div>
+      <h2>Send your location</h2>
+      <p class="muted" id="share-sub">Your phone's GPS will show your position on your computer.</p>
+      <div id="share-state" class="share-state hidden"></div>
+      <p class="err" id="e-share"></p>
+      <button class="btn primary block big" id="b-share" type="button"><svg><use href="/static/icons.svg#i-locate-fixed"/></svg>Start sending my location</button>
+      <button class="btn block hidden" id="b-share-stop" type="button">Stop</button>
+      <p class="fine center">Keep this page open while you walk. Only your position is sent, to your own account.</p>
+    </div>
+
     <div id="f-setup" class="auth-form hidden">
       <div class="step-icon"><svg><use href="/static/icons.svg#i-key-round"/></svg></div>
       <h2 id="setup-title">Create your passkey</h2>
@@ -80,6 +91,7 @@
   <div id="nomap" class="nomap hidden"><svg><use href="/static/icons.svg#i-layers"/></svg>Street map not installed yet. Positions are still exact.</div>
 
   <div class="fabs">
+    <button id="b-phone" class="fab" title="Use my phone's location" aria-label="Use my phone's location"><svg><use href="/static/icons.svg#i-smartphone"/></svg></button>
     <button id="b-pick" class="fab" title="Choose a point on the map" aria-label="Choose a point on the map"><svg><use href="/static/icons.svg#i-crosshair"/></svg></button>
     <button id="b-locate" class="fab on" title="Follow my location" aria-label="Follow my location"><svg><use href="/static/icons.svg#i-locate-fixed"/></svg></button>
   </div>
@@ -98,6 +110,7 @@
       </div>
       <div id="map-notice" class="notice hidden" role="alert"></div>
       <div id="lochelp" class="lochelp hidden" role="alert"></div>
+      <div id="phonebox" class="phonebox hidden"></div>
       <div class="stats">
         <div><b id="st-in">0</b><span>in range</span></div>
         <div class="todo"><b id="st-todo">0</b><span>to visit</span></div>

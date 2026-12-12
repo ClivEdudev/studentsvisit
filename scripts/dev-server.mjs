@@ -17,7 +17,7 @@ const api = (await import("../netlify/functions/api.mjs")).default;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".pmtiles": "application/octet-stream" };
 
 async function staticFile(url, req) {
-  let p = url.pathname === "/" || url.pathname === "/admin" || url.pathname.startsWith("/setup/") ? "/index.html" : url.pathname;
+  let p = url.pathname === "/" || url.pathname === "/admin" || url.pathname.startsWith("/setup/") || url.pathname.startsWith("/share/") ? "/index.html" : url.pathname;
   const f = path.join(root, "public", path.normalize(p));
   if (!f.startsWith(path.join(root, "public"))) return new Response("Not found", { status: 404 });
   try {

@@ -2,6 +2,7 @@
 // staff accounts and the activity log.
 import { generateRegistrationOptions, verifyRegistrationResponse,
          generateAuthenticationOptions, verifyAuthenticationResponse } from "@simplewebauthn/server";
+import QRCode from "qrcode";
 import * as db from "../../lib/store.mjs";
 import { sign, verify, getCookie, cookieNames } from "../../lib/sign.js";
 import { randomId, sha256 } from "../../lib/secure.mjs";
@@ -222,6 +223,26 @@ export default async (req, context) => {
       return json({ ok: true }, 200, { "set-cookie": [await sessionCookie(u), clearChal()] });
     }
 
+    // ------------------------------------------------ location from your phone (no sign-in on the phone)
+    // A signed-in computer makes a short-lived share code and shows it as a QR code. The phone opens
+    // it, reads its own GPS and sends positions here; the computer collects them. The code only lets
+    // the phone send a position for that one person, for 2 hours. Nothing about students is shown on the phone.
+    if ((mm = p.match(/^\/api\/share\/([\w-]{20,})$/)) && (m === "GET" || m === "POST")) {
+      const key = "share/" + sha256(mm[1]);
+      const sh = await db.get(key, null);
+      if (!sh || sh.exp < now() || sh.stopped) throw new HttpError(404, "This link has expired. Make a new one on your computer.");
+      if (m === "GET") {
+        const u = (await users()).list.find((x) => x.id === sh.uid);
+        return json({ name: u ? (u.full_name || u.username) : "", exp: sh.exp });
+      }
+      if (await tooMany("share:" + mm[1], 900, 900)) throw new HttpError(429, "Too many updates. Slow down.");
+      const lat = Number(body.lat), lon = Number(body.lon), acc = Number(body.acc);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "Bad position");
+      await db.update(key, null, (d) => { if (d) d.pos = { lat, lon, acc: Number.isFinite(acc) ? Math.min(acc, 100000) : null, at: now() }; });
+      await addFail("share:" + mm[1]);   // counts updates for the rate limit above
+      return json({ ok: true });
+    }
+
     // ------------------------------------------------ passkey sign-in
     if (p === "/api/login/options" && m === "POST") {
       if (await tooMany("ip:" + ctx.ip, 20)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.");
@@ -271,6 +292,23 @@ export default async (req, context) => {
       const lat = Number(g.latitude), lon = Number(g.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) throw new HttpError(404, "Unknown");
       return reply({ lat, lon, city: g.city || "", country: (g.country && g.country.name) || "" });
+    }
+
+    if (p === "/api/share-start" && m === "POST") {
+      const token = randomId(18);
+      await db.set("share/" + sha256(token), { uid: me.id, created: now(), exp: now() + 2 * 3600, pos: null });
+      const link = `${origin}/share/${token}`;
+      await audit(ctx, me, "phone_location_link");
+      return reply({ token, link, qr: await QRCode.toDataURL(link, { margin: 1, width: 260, color: { dark: "#1d1b16", light: "#fffdf8" } }) });
+    }
+    if ((mm = p.match(/^\/api\/share-poll\/([\w-]{20,})$/)) && m === "GET") {
+      const sh = await db.get("share/" + sha256(mm[1]), null);
+      if (!sh || sh.uid !== me.id) throw new HttpError(404, "Not found");
+      return reply({ pos: sh.pos, expired: sh.exp < now() || !!sh.stopped });
+    }
+    if ((mm = p.match(/^\/api\/share-stop\/([\w-]{20,})$/)) && m === "POST") {
+      await db.update("share/" + sha256(mm[1]), null, (d) => { if (d && d.uid === me.id) d.stopped = true; });
+      return reply({ ok: true });
     }
 
     if (p === "/api/me" && m === "GET")

@@ -12,6 +12,11 @@
   status = 200
 
 [[redirects]]
+  from = "/share/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
   from = "/setup/*"
   to = "/index.html"
   status = 200
