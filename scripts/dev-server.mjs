@@ -16,6 +16,18 @@ const env = {
   SV_SESSION_SECRET: "local-dev-session-secret-0123456789abcdef",
   SV_SETUP_KEY: "local-setup-key-0123456789abcdef",
 };
+// TG_STUB=1: pretend a Telegram bot is set up; messages the bot would send are printed instead.
+if (process.env.TG_STUB === "1") {
+  env.TELEGRAM_BOT_TOKEN = "000:LOCAL";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opt) => {
+    if (!String(url).startsWith("https://api.telegram.org/")) return realFetch(url, opt);
+    const method = String(url).split("/").pop();
+    if (method === "sendMessage") console.log("[telegram →", JSON.parse(opt.body).chat_id + "]", JSON.parse(opt.body).text.split("\n")[0]);
+    const result = method === "getMe" ? { username: "local_test_bot" } : method === "getWebhookInfo" ? { url: "", pending_update_count: 0 } : true;
+    return new Response(JSON.stringify({ ok: true, result }));
+  };
+}
 
 // File-based stand-in for the D1 database, with the same version checks.
 const file = (k) => path.join(dataDir, encodeURIComponent(k));

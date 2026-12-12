@@ -111,7 +111,7 @@
   // ------------------------------------------------------------ passkey sign-in + setup
   const WA = window.SimpleWebAuthnBrowser;
   function showAuth(which) {
-    $$("#topbar, #v-map, #v-admin").forEach((e) => show(e, false));
+    $$("#topbar, #v-map, #v-admin, #v-review").forEach((e) => show(e, false));
     show($("#v-login")); browserNotice("#auth-notice");
     ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
   }
@@ -617,6 +617,132 @@
   });
   $("#b-share-stop").addEventListener("click", stopShare);
 
+  // ------------------------------------------------------------ to check (tutors)
+  const R = { map: null, layer: null, markers: {}, sel: null };
+  async function initReview() {
+    show($("#v-review"));
+    if (!R.map) {
+      R.map = newMap("rv-map", 13, { zoomControl: true });
+      R.layer = L.layerGroup().addTo(R.map);
+    }
+    setTimeout(() => R.map.invalidateSize(), 60);
+    renderTgLink();
+    loadReview();
+  }
+  function renderTgLink() {
+    const box = $("#rv-tg");
+    if (!ME.bot || ME.tg_linked) { show(box, false); return; }
+    box.replaceChildren(el("b", null, "Get new registrations in Telegram"),
+      el("p", { class: "muted" }, "Connect your Telegram to the bot and each new registration from your groups arrives there with Approve and Return buttons."),
+      el("button", { class: "btn primary", type: "button", onclick: async () => {
+        try {
+          const r = await api("POST", "/api/me/telegram-code", {});
+          const deep = r.bot ? `https://t.me/${r.bot}?start=tutor_${r.code}` : null;
+          box.replaceChildren(el("b", null, "Connect your Telegram"),
+            deep ? el("p", null, "Open this link on the phone where you use Telegram and press Start:") : null,
+            deep ? el("p", null, el("a", { class: "btn primary", href: deep, target: "_blank", rel: "noopener" }, icon("send"), "Open the bot")) : null,
+            el("p", { class: "muted" }, "Or send this message to the bot:"),
+            el("p", { class: "code" }, `/tutor ${r.code}`),
+            el("p", { class: "fine" }, "The code works for 10 minutes. Refresh this page afterwards."));
+        } catch (e) { toast(e.message); } } }, icon("send"), "Connect my Telegram"));
+    show(box);
+  }
+  async function loadReview() {
+    try {
+      const r = await api("GET", "/api/review");
+      $("#rv-sub").textContent = r.all_groups ? "As an admin you can check every group. Only approved students appear on the map."
+        : r.groups.length ? `Your groups: ${r.groups.join(", ")}. Only approved students appear on the map.` : "You aren't the tutor of any group yet. An admin can add your groups under Staff accounts.";
+      const ul = $("#rv-list"); ul.replaceChildren(); R.layer.clearLayers(); R.markers = {};
+      setReviewBadge(r.pending.length);
+      if (!r.pending.length) ul.append(el("li", { class: "rv-empty" }, icon("circle-check"), el("p", null, "Nothing waiting. New Telegram registrations will appear here.")));
+      for (const st of r.pending) {
+        if (st.lat !== null && st.lat !== undefined) {
+          const m = L.marker([st.lat, st.lon], { icon: pinIcon(st, false, false) }).addTo(R.layer);
+          m.on("click", () => selectReview(st.id)); R.markers[st.id] = m;
+        }
+        const reason = el("input", { placeholder: "Reason sent to the student (optional)", maxlength: "300", class: "reason hidden" });
+        const decide = async (approve) => {
+          if (!approve && reason.classList.contains("hidden")) { show(reason); reason.focus(); return; }
+          try { await api("POST", `/api/review/${st.id}`, { approve, reason: reason.value }); toast(approve ? "Approved" : "Returned to the student"); loadReview(); }
+          catch (e) { toast(e.message); loadReview(); }
+        };
+        ul.append(el("li", { class: "rv-card", id: "rv-" + st.id, onclick: (e) => { if (!e.target.closest("button,input,a")) selectReview(st.id); } },
+          el("div", { class: "top" }, avatar(cleanName(st.full_name), "", facColor(st.faculty)),
+            el("div", { class: "grow" }, el("b", null, st.full_name), el("div", { class: "fac" }, facDot(st.faculty), [st.faculty, st.field, st.group_name].filter(Boolean).join(" · "))),
+            el("small", { class: "muted" }, relTime(st.submitted_at || 0))),
+          el("dl", null,
+            el("dt", null, "Student ID"), el("dd", null, st.student_no),
+            el("dt", null, "Phone"), el("dd", null, st.phone ? el("a", { href: "tel:" + st.phone }, st.phone) : "—"),
+            el("dt", null, "Address"), el("dd", null, st.address || "—"),
+            el("dt", null, "Location"), el("dd", null, st.lat === null || st.lat === undefined ? "—" : "Pin on the map")),
+          reason,
+          el("div", { class: "row" },
+            el("button", { class: "btn primary sm", type: "button", onclick: () => decide(true) }, icon("check"), "Approve"),
+            el("button", { class: "btn sm", type: "button", onclick: () => decide(false) }, icon("x"), "Return to student"))));
+      }
+      const pts = r.pending.filter((x) => x.lat !== null && x.lat !== undefined).map((x) => [x.lat, x.lon]);
+      if (pts.length) R.map.fitBounds(pts, { padding: [40, 40], maxZoom: 16 }); else R.map.setView(CENTRE, 13);
+      const rec = $("#rv-recent"); rec.replaceChildren();
+      if (!r.recent.length) rec.append(el("li", { class: "muted" }, "Nothing yet"));
+      for (const x of r.recent) rec.append(el("li", null, el("span", { class: "dot " + (x.status === "approved" ? "ok" : "warn") }),
+        el("span", null, el("b", null, x.full_name), ` · ${x.status === "approved" ? "approved" : "returned"} by ${x.reviewed_by}`, x.reject_reason ? ` · “${x.reject_reason}”` : ""),
+        el("span", { class: "when" }, relTime(x.reviewed_at))));
+    } catch (e) { toast(e.message); }
+  }
+  function selectReview(id) {
+    $$(".rv-card").forEach((c) => c.classList.toggle("sel", c.id === "rv-" + id));
+    const m = R.markers[id];
+    if (m) { R.map.setView(m.getLatLng(), Math.max(R.map.getZoom(), 16)); }
+    const card = $("#rv-" + id); if (card && mobile()) card.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function setReviewBadge(n) {
+    const b = $("#n-review-count"); b.textContent = n; show(b, n > 0);
+  }
+
+  // ------------------------------------------------------------ admin: faculties and campus
+  const S = { map: null, layer: null, campuses: [] };
+  async function loadSettings() {
+    try {
+      const r = await api("GET", "/api/admin/settings");
+      $("#set-fac").value = r.faculties.map((f) => f.fields.length ? `${f.name}: ${f.fields.join("; ")}` : f.name).join("\n");
+      S.campuses = r.campuses.map((c) => ({ ...c }));
+      if (!S.map) {
+        S.map = newMap("set-map", 15, { zoomControl: true });
+        S.layer = L.layerGroup().addTo(S.map);
+        S.map.on("click", (e) => { S.campuses.push({ name: "Campus " + (S.campuses.length + 1), lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6), r: 300 }); drawCampuses(); });
+      }
+      setTimeout(() => { S.map.invalidateSize(); drawCampuses(true); }, 60);
+    } catch (e) { toast(e.message); }
+  }
+  function drawCampuses(fit) {
+    S.layer.clearLayers();
+    const ul = $("#set-camp"); ul.replaceChildren();
+    S.campuses.forEach((c, i) => {
+      L.circle([c.lat, c.lon], { radius: c.r, color: "#e4572e", weight: 2, fillColor: "#e4572e", fillOpacity: .12 }).addTo(S.layer).bindTooltip(c.name);
+      const name = el("input", { value: c.name, maxlength: "60", "aria-label": "Name" });
+      name.addEventListener("input", () => { c.name = name.value; });
+      const r = el("input", { type: "number", min: "50", max: "3000", step: "50", value: String(c.r), "aria-label": "Radius in metres" });
+      r.addEventListener("change", () => { c.r = Math.max(50, Math.min(3000, +r.value || 300)); drawCampuses(); });
+      ul.append(el("li", null, name, el("span", { class: "row" }, r, el("small", null, "m")), el("small", null, `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}`),
+        el("button", { class: "btn sm", type: "button", onclick: () => { S.campuses.splice(i, 1); drawCampuses(); } }, icon("trash-2"), "Remove")));
+    });
+    if (!S.campuses.length) ul.append(el("li", { class: "muted" }, "No campus areas. Click the map to add one."));
+    if (fit && S.campuses.length) S.map.fitBounds(S.campuses.map((c) => [c.lat, c.lon]), { padding: [60, 60], maxZoom: 16 });
+  }
+  $("#b-settings").addEventListener("click", async () => {
+    $("#set-fac-err").textContent = "";
+    const faculties = [];
+    for (const line of $("#set-fac").value.split("\n").map((l) => l.trim()).filter(Boolean)) {
+      const i = line.indexOf(":");
+      const name = (i < 0 ? line : line.slice(0, i)).trim();
+      const fields = i < 0 ? [] : line.slice(i + 1).split(";").map((x) => x.trim()).filter(Boolean);
+      if (!name) { $("#set-fac-err").textContent = `This line has no faculty name: ${line}`; return; }
+      faculties.push({ name, fields });
+    }
+    try { await api("POST", "/api/admin/settings", { faculties, campuses: S.campuses }); toast("Saved"); loadSettings(); }
+    catch (e) { toast(e.message); }
+  });
+
   // ------------------------------------------------------------ admin
   const A = { map: null, pin: null, editing: null, timer: null };
   const ACTIONS = {
@@ -627,7 +753,9 @@
     user_enable: "Enabled account", user_link: "Made a setup link", setup: "First admin set up",
     passkey_added: "Added a passkey", admin_recovered: "Admin recovered (setup key)",
     telegram_added: "Registered via Telegram", telegram_updated: "Updated via Telegram", telegram_deleted: "Deleted own data via Telegram",
-    telegram_connected: "Connected the Telegram bot", student_checked: "Checked a Telegram registration", phone_location_link: "Used phone location"
+    telegram_connected: "Connected the Telegram bot", phone_location_link: "Used phone location",
+    student_approved: "Approved a registration", student_rejected: "Returned a registration", tutor_telegram_linked: "Linked tutor Telegram",
+    tutor_groups_set: "Set tutor groups", settings_changed: "Changed faculties/campus"
   };
   const actionDot = (a) => /fail|block|delete|disable|reset/.test(a) ? "warn" : /visit|login$|added/.test(a) ? "ok" : "";
 
@@ -637,7 +765,7 @@
   function openTab(tab) {
     $$(".side button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
     $$(".tabpane").forEach((p) => show(p, p.id === "t-" + tab));
-    const load = ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit })[tab];
+    const load = ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit, settings: loadSettings })[tab];
     if (load) load();
   }
 
@@ -699,14 +827,13 @@
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(cleanName(s.full_name), "", facColor(s.faculty)),
             el("div", null, el("b", null, s.full_name,
-              s.source === "telegram" ? el("span", { class: "tg-chip" + (s.checked ? "" : " new"), title: s.checked ? "Registered via Telegram, checked" : "Registered via Telegram, not checked yet" }, s.checked ? "Telegram" : "Telegram · new") : null),
+              s.source === "telegram" ? el("span", { class: "tg-chip" + (s.status === "approved" ? "" : " new") },
+                s.status === "pending" ? "Telegram · waiting for tutor" : s.status === "rejected" ? "Telegram · returned" : "Telegram") : null),
               el("small", null, s.student_no)))),
-          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"), s.group_name ? el("small", { class: "muted" }, s.group_name) : null),
+          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"), el("small", { class: "muted" }, [s.field, s.group_name].filter(Boolean).join(" · "))),
           el("td", { class: "muted" }, s.address || "—"),
           el("td", null, s.lat === null ? el("span", { class: "warn-text" }, icon("map-pin"), "Missing") : el("span", { class: "ok-text" }, icon("check"), "Placed")),
           el("td", { class: "td-actions" }, el("div", { class: "row end" },
-            s.source === "telegram" && !s.checked ? el("button", { class: "btn sm", onclick: async () => {
-              try { await api("POST", `/api/admin/students/${s.id}/checked`, {}); toast("Marked as checked"); loadStudents(); } catch (e) { toast(e.message); } } }, icon("check"), "Mark checked") : null,
             el("button", { class: "btn sm", onclick: () => editStudent(s) }, icon("pencil"), "Edit")))));
       }
     } catch (e) { toast(e.message); }
@@ -717,7 +844,7 @@
     A.editing = s;
     const f = $("#f-student"); f.reset();
     $("#ed-title").textContent = s ? "Edit student" : "Add student";
-    for (const k of ["student_no", "full_name", "faculty", "group_name", "phone", "address", "lat", "lon", "notes"])
+    for (const k of ["student_no", "full_name", "faculty", "field", "group_name", "phone", "address", "lat", "lon", "notes"])
       f[k].value = s && s[k] !== null && s[k] !== undefined ? s[k] : "";
     $("#faculty-list").replaceChildren(...[...new Set(A.facs || [])].map((x) => el("option", { value: x })));
     f.student_no.readOnly = !!s;
@@ -745,7 +872,7 @@
   $("#f-student").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target, body = {};
-    for (const k of ["student_no", "full_name", "faculty", "group_name", "phone", "address", "lat", "lon", "notes"]) body[k] = f[k].value;
+    for (const k of ["student_no", "full_name", "faculty", "field", "group_name", "phone", "address", "lat", "lon", "notes"]) body[k] = f[k].value;
     try {
       const r = await api("POST", "/api/admin/students", body);
       toast(r.result === "added" ? "Student added" : "Changes saved"); openDrawer(false); loadStudents();
@@ -767,7 +894,7 @@
   $("#b-export").addEventListener("click", () => { location.href = "/api/admin/export"; });
 
   $("#b-template").addEventListener("click", () => {
-    const csv = "﻿student_no,full_name,faculty,group_name,phone,address,lat,lon,notes\nST-001,Karimov Aziz,Transport and logistics,TL-21,+998 90 123 45 67,\"Bobur shoh ko'chasi, 54\",40.78361,72.34452,\n";
+    const csv = "﻿student_no,full_name,faculty,field,group_name,phone,address,lat,lon,notes\nST-001,Karimov Aziz,Transport and logistics,Logistics,TL-21,+998 90 123 45 67,\"Bobur shoh ko'chasi, 54\",40.78361,72.34452,\n";
     const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "students-template.csv" });
     document.body.append(a); a.click(); a.remove();
   });
@@ -828,7 +955,7 @@
     ev.preventDefault();
     const f = ev.target;
     try {
-      const r = await api("POST", "/api/admin/users", { username: f.username.value, full_name: f.full_name.value, role: f.role.value });
+      const r = await api("POST", "/api/admin/users", { username: f.username.value, full_name: f.full_name.value, role: f.role.value, groups: f.groups.value });
       showLink(f.full_name.value.trim() || f.username.value.trim(), r.link); f.reset(); loadUsers();
     } catch (e) { toast(e.message); }
   });
@@ -854,10 +981,22 @@
         const keys = u.passkeys.length
           ? el("div", { class: "keys" }, u.passkeys.map((k) => el("div", null, `${k.name} · ${k.last_used ? "used " + relTime(k.last_used) : "not used yet"}`)))
           : el("span", { class: "muted" }, u.setup_pending ? "Link sent" : "None");
+        const gcell = el("td");
+        const showGroups = () => gcell.replaceChildren(el("div", { class: "keys" }, u.groups.length ? u.groups.join(", ") : el("span", { class: "muted" }, "—")),
+          u.tg_linked ? el("small", { class: "ok-text" }, icon("send"), "Telegram linked") : null,
+          el("button", { class: "btn sm quiet", type: "button", onclick: editGroups }, icon("pencil"), "Edit"));
+        const editGroups = () => {
+          const inp = el("input", { value: u.groups.join(", "), placeholder: "TL-21, TL-22" });
+          const saveG = async () => { try { const x = await api("POST", `/api/admin/users/${u.id}/groups`, { groups: inp.value }); u.groups = x.groups; toast("Saved"); showGroups(); } catch (e) { toast(e.message); } };
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") saveG(); if (e.key === "Escape") showGroups(); });
+          gcell.replaceChildren(el("div", { class: "groups-edit" }, inp, el("button", { class: "btn sm primary", type: "button", onclick: saveG }, "Save")));
+          inp.focus();
+        };
+        showGroups();
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(who, "", hueFor(u.username)),
             el("div", null, el("b", null, who), el("small", null, u.username)))),
-          el("td", null, el("span", { class: "chip" }, u.role)), el("td", null, keys), el("td", null, status),
+          el("td", null, el("span", { class: "chip" }, u.role)), gcell, el("td", null, keys), el("td", null, status),
           el("td", { class: "td-actions" }, el("div", { class: "row end" },
             act("link", "Add device", "plus"),
             act("reset", "Reset", "rotate-ccw", "Click again to reset"),
@@ -909,9 +1048,12 @@
     $("#me-avatar").replaceWith(Object.assign(avatar(me.full_name || me.username, "", hueFor(me.username)), { id: "me-avatar" }));
     $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = me.role;
     show($("#n-admin"), me.role === "admin");
+    show($("#n-review"), me.can_review);
     const isAdmin = location.pathname === "/admin" && me.role === "admin";
-    $("#n-map").classList.toggle("on", !isAdmin); $("#n-admin").classList.toggle("on", isAdmin);
-    if (isAdmin) initAdmin(); else initNearby();
+    const isReview = location.pathname === "/review" && me.can_review;
+    $("#n-map").classList.toggle("on", !isAdmin && !isReview); $("#n-admin").classList.toggle("on", isAdmin); $("#n-review").classList.toggle("on", isReview);
+    if (me.can_review && !isReview) api("GET", "/api/review").then((r) => setReviewBadge(r.pending.length)).catch(() => {});
+    if (isAdmin) initAdmin(); else if (isReview) initReview(); else initNearby();
   }
   boot();
 })();

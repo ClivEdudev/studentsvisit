@@ -386,3 +386,27 @@ textarea{resize:vertical}
 .tg-chip.new{background:var(--gold-soft);color:#8a5a00}
 #tg-body ol{margin:6px 0 10px;padding-left:18px;display:grid;gap:4px;color:var(--text-2);font-size:13.5px}
 #tg-body .botlink{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:600}
+
+/* to check (tutors) */
+.review{max-width:1200px;margin:0 auto;padding:96px 24px 48px}
+.navbadge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--todo);color:#fff;font-size:11px;font-weight:700;margin-left:2px}
+.rv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;align-items:start}
+.rv-map{position:sticky;top:96px;height:520px;border-radius:var(--r-lg);border:1px solid var(--line);overflow:hidden}
+.rv-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rv-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px;cursor:pointer;transition:border-color .15s}
+.rv-card.sel{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.rv-card .top{display:flex;gap:12px;align-items:center}
+.rv-card dl{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;margin:12px 0;font-size:13.5px}
+.rv-card dt{color:var(--text-3)} .rv-card dd{margin:0}
+.rv-card .reason{margin:8px 0 0}
+.rv-empty{text-align:center;padding:40px 16px;color:var(--text-3);background:var(--surface);border:1px dashed var(--line-2);border-radius:var(--r-lg)}
+.rv-tg{margin-bottom:16px}
+.rv-tg .code{font:700 22px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}
+.camp-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.camp-list li{display:grid;grid-template-columns:1fr 110px 120px auto;gap:8px;align-items:center}
+.camp-list input{margin:0}
+.camp-list small{color:var(--text-3)}
+.groups-edit{display:flex;gap:6px}
+.groups-edit input{margin:0;min-width:140px}
+.box+.box{margin-top:14px}
+@media (max-width:900px){.rv-grid{grid-template-columns:1fr}.rv-map{position:static;height:300px}.review{padding:80px 14px 40px}.camp-list li{grid-template-columns:1fr 1fr}}

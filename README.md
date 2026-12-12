@@ -112,3 +112,16 @@ public/                     the app, plus _headers (security headers for Cloudfl
 scripts/                    secrets generator, demo data, local test server
 .github/workflows/map.yml   downloads the Andijan street map
 ```
+
+### Checking registrations (tutors)
+
+New registrations from the bot are **hidden from the map until a tutor approves them**.
+
+1. **Admin → Faculties and campus**: one faculty per line, fields after a colon, separated by `;`
+   (e.g. `Energy: Electrical engineering; Renewable energy`). Students pick from these as buttons.
+   Draw the campus areas on the map; home locations sent from inside them are refused.
+2. **Admin → Staff accounts**: put each tutor's groups in "Tutor of" (e.g. `TL-21, TL-22`).
+   Registrations from a group with no tutor go to the admins.
+3. Tutors check registrations on the **To check** page, or in Telegram after pressing
+   "Connect my Telegram" there. Approve shows the student on the map; Return sends the student
+   the reason and asks them to send their details again.

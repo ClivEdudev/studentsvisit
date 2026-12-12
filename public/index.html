@@ -76,6 +76,7 @@
   <a class="logo" href="/"><span class="logo-mark"><svg><use href="/static/icons.svg#i-map-pinned"/></svg></span><span class="app-name">Student visits</span></a>
   <nav class="seg" aria-label="Sections">
     <a href="/" id="n-map"><svg><use href="/static/icons.svg#i-map"/></svg><span>Nearby</span></a>
+    <a href="/review" id="n-review" class="hidden"><svg><use href="/static/icons.svg#i-clipboard-check"/></svg><span>To check</span><b id="n-review-count" class="navbadge hidden"></b></a>
     <a href="/admin" id="n-admin" class="hidden"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Admin</span></a>
   </nav>
   <div class="me">
@@ -160,6 +161,22 @@
   </section>
 </main>
 
+<!-- ============================================================ to check (tutors) -->
+<main id="v-review" class="review hidden">
+  <header class="page-head">
+    <div><h1>To check</h1><p class="muted" id="rv-sub">Students who registered through Telegram wait here until their tutor checks them. Only approved students appear on the map.</p></div>
+  </header>
+  <div id="rv-tg" class="box rv-tg hidden"></div>
+  <div class="rv-grid">
+    <div><div id="rv-map" class="rv-map"></div></div>
+    <div>
+      <ul id="rv-list" class="rv-list"></ul>
+      <h3>Checked in the last 2 weeks</h3>
+      <ul id="rv-recent" class="feed"></ul>
+    </div>
+  </div>
+</main>
+
 <!-- ============================================================ admin -->
 <main id="v-admin" class="admin hidden">
   <nav class="side" role="tablist">
@@ -167,6 +184,7 @@
     <button data-tab="students"><svg><use href="/static/icons.svg#i-users"/></svg>Students</button>
     <button data-tab="import"><svg><use href="/static/icons.svg#i-file-spreadsheet"/></svg>Import</button>
     <button data-tab="users"><svg><use href="/static/icons.svg#i-key-round"/></svg>Staff accounts</button>
+    <button data-tab="settings"><svg><use href="/static/icons.svg#i-building"/></svg>Faculties and campus</button>
     <button data-tab="audit"><svg><use href="/static/icons.svg#i-scroll-text"/></svg>Activity log</button>
   </nav>
 
@@ -226,7 +244,7 @@
       <div id="i-result" class="result hidden"></div>
       <div class="box help">
         <h3>Columns</h3>
-        <p><b>Required:</b> student number, full name. <b>Optional:</b> faculty, group, phone, address, lat, lon, notes.</p>
+        <p><b>Required:</b> student number, full name. <b>Optional:</b> faculty, field, group, phone, address, lat, lon, notes.</p>
         <p class="muted">Names can be in English, Uzbek or Russian (<code>id</code>, <code>FIO</code>, <code>fakultet</code>, <code>guruh</code>, <code>manzil</code>, <code>широта</code>…). Rows with a student number that already exists are updated, not duplicated.</p>
       </div>
     </section>
@@ -237,12 +255,30 @@
         <label class="field"><span>Username</span><input name="username" placeholder="a.karimov" required autocapitalize="none"></label>
         <label class="field"><span>Full name</span><input name="full_name" placeholder="Aziz Karimov"></label>
         <label class="field narrow"><span>Role</span><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></label>
+        <label class="field"><span>Tutor of groups <small class="muted">(optional)</small></span><input name="groups" placeholder="TL-21, TL-22" autocapitalize="characters"></label>
         <button class="btn primary" type="submit"><svg><use href="/static/icons.svg#i-user-plus"/></svg>Create</button>
       </form>
       <div id="u-msg" class="callout hidden"></div>
       <div class="tablewrap"><table class="grid"><thead><tr>
-        <th>Person</th><th>Role</th><th>Passkeys</th><th>Status</th><th></th>
+        <th>Person</th><th>Role</th><th>Tutor of</th><th>Passkeys</th><th>Status</th><th></th>
       </tr></thead><tbody id="u-rows"></tbody></table></div>
+    </section>
+
+    <section id="t-settings" class="tabpane hidden">
+      <header class="page-head"><div><h1>Faculties and campus</h1><p class="muted">Used by the Telegram bot: students pick their faculty and field from these lists, and locations sent from inside a campus area are refused.</p></div></header>
+      <div class="box">
+        <h3>Faculties and fields</h3>
+        <p class="muted">One faculty per line, then a colon and its fields separated by semicolons. Leave it empty to let students type freely.</p>
+        <textarea id="set-fac" rows="8" spellcheck="false" placeholder="Transport and logistics: Logistics; Road transport; Traffic management&#10;Energy: Electrical engineering; Renewable energy"></textarea>
+        <p class="err" id="set-fac-err"></p>
+      </div>
+      <div class="box">
+        <h3>Campus areas</h3>
+        <p class="muted">Click the map to add an area, then adjust its radius. Students can't send a home location from inside these circles.</p>
+        <div id="set-map" class="edmap"></div>
+        <ul id="set-camp" class="camp-list"></ul>
+      </div>
+      <div class="row end"><button class="btn primary" id="b-settings">Save</button></div>
     </section>
 
     <section id="t-audit" class="tabpane hidden">
@@ -262,7 +298,8 @@
       <div class="cols">
         <label class="field"><span>Student number</span><input name="student_no" required></label>
         <label class="field"><span>Group</span><input name="group_name"></label>
-        <label class="field wide"><span>Faculty</span><input name="faculty" list="faculty-list" placeholder="Transport and logistics"></label>
+        <label class="field"><span>Faculty</span><input name="faculty" list="faculty-list" placeholder="Transport and logistics"></label>
+        <label class="field"><span>Field</span><input name="field" placeholder="Logistics"></label>
         <datalist id="faculty-list"></datalist>
         <label class="field wide"><span>Full name</span><input name="full_name" required></label>
         <label class="field"><span>Phone</span><input name="phone" inputmode="tel"></label>
