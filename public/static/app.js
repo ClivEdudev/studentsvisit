@@ -840,6 +840,23 @@
     } catch (e) { toast(e.message); }
   }
 
+  // The street map is read in pieces; the site's host sends whole files only, so a small helper
+  // (public/sw.js) keeps the map on the device and serves the pieces. Wait until it's active.
+  async function mapHelperReady() {
+    if (!("serviceWorker" in navigator)) return false;
+    try {
+      await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise((res) => {
+          navigator.serviceWorker.addEventListener("controllerchange", res, { once: true });
+          setTimeout(res, 5000);
+        });
+      }
+      return !!navigator.serviceWorker.controller;
+    } catch (_) { return false; }
+  }
+
   // ------------------------------------------------------------ start
   async function boot() {
     const sm = location.pathname.match(/^\/setup\/([\w-]+)$/);
@@ -850,6 +867,7 @@
     try { me = await api("GET", "/api/me"); } catch (_) { showAuth("#f-login"); return; }
     ME = me;
     try { HAS_MAP = (await fetch("/map.pmtiles", { method: "HEAD", credentials: "same-origin" })).ok; } catch (_) {}
+    if (HAS_MAP) HAS_MAP = await mapHelperReady();
     $$(".app-name").forEach((e) => (e.textContent = me.app_name));
     document.title = me.app_name;
     show($("#v-login"), false); show($("#topbar"));

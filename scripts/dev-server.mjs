@@ -51,11 +51,12 @@ async function staticFile(url, req) {
   if (!st || !f.startsWith(pub)) f = path.join(pub, "index.html");     // single-page app fallback
   const buf = await fs.readFile(f), type = TYPES[path.extname(f)] || "application/octet-stream";
   const m = /bytes=(\d+)-(\d*)/.exec(req.headers.get("range") || "");
-  if (m) {
+  if (m && process.env.NO_RANGE !== "1") {   // NO_RANGE=1 imitates Cloudflare Pages, which ignores Range
     const a = +m[1], b = m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
     return new Response(buf.subarray(a, b + 1), { status: 206, headers: { "content-type": type, "content-range": `bytes ${a}-${b}/${buf.length}`, "accept-ranges": "bytes" } });
   }
-  return new Response(req.method === "HEAD" ? null : buf, { headers: { "content-type": type, "accept-ranges": "bytes" } });
+  const etag = `"${st ? st.size + "-" + Math.round(st.mtimeMs) : buf.length}"`;
+  return new Response(req.method === "HEAD" ? null : buf, { headers: { "content-type": type, etag } });
 }
 
 const port = +(process.env.PORT || 8888);
