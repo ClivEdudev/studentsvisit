@@ -125,3 +125,13 @@ New registrations from the bot are **hidden from the map until a tutor approves 
 3. Tutors check registrations on the **To check** page, or in Telegram after pressing
    "Connect my Telegram" there. Approve shows the student on the map; Return sends the student
    the reason and asks them to send their details again.
+
+### Language and staying signed in
+
+- The site is in Uzbek by default; the **English / O'zbekcha** button switches it (remembered per device).
+  Translations live in `public/static/i18n.js`. New English text needs an entry there.
+- Sign-in normally ends after 30 idle minutes. Ticking **Keep me signed in on this device** (on by default
+  when creating a passkey) makes that device trusted: it stays signed in for up to 30 days without use
+  (90 days at most). Trusted devices are listed in the account menu (click your name) and can be removed there.
+  Signing out on a device stops trusting it; an admin reset or disable signs out every device.
+

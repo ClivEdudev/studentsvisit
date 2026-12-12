@@ -6,6 +6,7 @@
 })();
 (() => {
   const CENTRE = [40.7836, 72.3445]; // Andijan, near the institute
+  const LOCALE = (window.SV_I18N && window.SV_I18N.locale) || undefined;
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const show = (e, on = true) => e.classList.toggle("hidden", !on);
@@ -57,9 +58,9 @@
     if (d < 1) return "today";
     if (d < 2) return "yesterday";
     if (d < 30) return `${d} days ago`;
-    return new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    return new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
   }
-  const fmtTime = (t) => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const fmtTime = (t) => new Date(t * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   function initials(name) {
     const w = String(name || "?").replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
     return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase();
@@ -129,7 +130,7 @@
     try {
       const opts = await api("POST", "/api/login/options", {});
       const response = await WA.startAuthentication({ optionsJSON: opts });
-      await api("POST", "/api/login/verify", { response });
+      await api("POST", "/api/login/verify", { response, trust: $("#trust-login").checked });
       boot();
     } catch (e) { $("#e-login").textContent = passkeyError(e); }
     finally { btn.disabled = false; }
@@ -159,12 +160,42 @@
       const t = encodeURIComponent(SETUP_TOKEN);
       const opts = await api("POST", `/api/setup/${t}/options`, {});
       const response = await WA.startRegistration({ optionsJSON: opts });
-      await api("POST", `/api/setup/${t}/verify`, { response, device: $("#setup-device").value.trim() });
+      await api("POST", `/api/setup/${t}/verify`, { response, device: $("#setup-device").value.trim(), trust: $("#trust-setup").checked });
       history.replaceState(null, "", "/");
       toast("Passkey created"); boot();
     } catch (e) { $("#e-setup").textContent = passkeyError(e); }
     finally { btn.disabled = false; }
   });
+
+  // ------------------------------------------------------------ account menu: trusted devices
+  function renderAccount(me) {
+    const box = $("#acct-this");
+    box.replaceChildren(...[me.trusted
+      ? el("div", { class: "state" }, icon("shield-check"), "Trusted: you stay signed in here.")
+      : el("div", { class: "state" }, icon("clock"), "Not trusted: you're signed out after 30 minutes without use."),
+      me.trusted ? null : el("button", { class: "btn sm primary", type: "button", onclick: async () => {
+        try { await api("POST", "/api/me/trust", {}); toast("This device is now trusted"); refreshAccount(); } catch (e) { toast(e.message); } } }, icon("shield-check"), "Keep me signed in on this device")].filter(Boolean));
+    const ul = $("#acct-devs"); ul.replaceChildren();
+    if (!me.devices.length) ul.append(el("li", { class: "muted" }, "None"));
+    for (const d of me.devices.slice().sort((a, b) => b.seen - a.seen)) {
+      ul.append(el("li", null, icon("smartphone"),
+        el("div", { class: "grow" }, el("b", null, d.name), d.current ? el("span", { class: "you" }, "This device") : null,
+          el("small", null, "Last used ", relTime(d.seen))),
+        el("button", { class: "btn sm", type: "button", onclick: async () => {
+          try { await api("POST", `/api/me/devices/${d.id}/remove`, {}); toast("Device removed"); refreshAccount(); } catch (e) { toast(e.message); } } }, "Remove")));
+    }
+  }
+  async function refreshAccount() { try { renderAccount(await api("GET", "/api/me")); } catch (_) {} }
+  $("#b-account").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = $("#acct").classList.contains("hidden");
+    show($("#acct"), open); $("#b-account").setAttribute("aria-expanded", String(open));
+    if (open) refreshAccount();
+  });
+  document.addEventListener("click", (e) => {
+    if (!$("#acct").classList.contains("hidden") && !e.target.closest("#acct, #b-account")) { show($("#acct"), false); $("#b-account").setAttribute("aria-expanded", "false"); }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#acct").classList.contains("hidden")) { show($("#acct"), false); $("#b-account").setAttribute("aria-expanded", "false"); } });
 
   $("#b-logout").addEventListener("click", async () => {
     try { await api("POST", "/api/logout"); } catch (_) {}
@@ -590,7 +621,7 @@
     api("POST", `/api/share/${encodeURIComponent(SH.token)}`, { lat: q.coords.latitude, lon: q.coords.longitude, acc: q.coords.accuracy })
       .then(() => {
         const st = $("#share-state");
-        st.replaceChildren(el("b", null, "Sending"), `Accurate to ${Math.round(q.coords.accuracy)} m · updated ${new Date().toLocaleTimeString()}`);
+        st.replaceChildren(el("b", null, "Sending"), `Accurate to ${Math.round(q.coords.accuracy)} m · updated ${new Date().toLocaleTimeString(LOCALE)}`);
         show(st);
       })
       .catch((e) => { $("#e-share").textContent = e.message; if (/expired/.test(e.message)) stopShare(); });
@@ -755,7 +786,8 @@
     telegram_added: "Registered via Telegram", telegram_updated: "Updated via Telegram", telegram_deleted: "Deleted own data via Telegram",
     telegram_connected: "Connected the Telegram bot", phone_location_link: "Used phone location",
     student_approved: "Approved a registration", student_rejected: "Returned a registration", tutor_telegram_linked: "Linked tutor Telegram",
-    tutor_groups_set: "Set tutor groups", settings_changed: "Changed faculties/campus"
+    tutor_groups_set: "Set tutor groups", settings_changed: "Changed faculties/campus",
+    device_trusted: "Trusted a device", device_removed: "Removed a trusted device"
   };
   const actionDot = (a) => /fail|block|delete|disable|reset/.test(a) ? "warn" : /visit|login$|added/.test(a) ? "ok" : "";
 
@@ -1047,6 +1079,7 @@
     show($("#v-login"), false); show($("#topbar"));
     $("#me-avatar").replaceWith(Object.assign(avatar(me.full_name || me.username, "", hueFor(me.username)), { id: "me-avatar" }));
     $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = me.role;
+    renderAccount(me);
     show($("#n-admin"), me.role === "admin");
     show($("#n-review"), me.can_review);
     const isAdmin = location.pathname === "/admin" && me.role === "admin";

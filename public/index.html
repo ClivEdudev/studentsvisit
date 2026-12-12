@@ -33,11 +33,13 @@
   </aside>
 
   <section class="auth-side">
+    <button class="lang-btn notranslate" id="b-lang-auth" type="button"></button>
     <div id="auth-notice" class="notice hidden" role="alert"></div>
     <div id="f-login" class="auth-form">
       <div class="step-icon"><svg><use href="/static/icons.svg#i-fingerprint"/></svg></div>
       <h2>Sign in</h2>
       <p class="muted">Sign in with the passkey on this device. Your phone will ask for your fingerprint, face or screen lock.</p>
+      <label class="trust"><input type="checkbox" id="trust-login"><span><b>Keep me signed in on this device</b><small>Only on your own phone or computer. You stay signed in for up to 30 days, until you sign out.</small></span></label>
       <p class="err" id="e-login"></p>
       <button class="btn primary block big" id="b-passkey" type="button"><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Sign in with passkey</button>
       <p class="fine center">No passkey on this device? Ask your admin for a setup link.</p>
@@ -64,6 +66,7 @@
         <li>That's it. Next time, you sign in the same way.</li>
       </ol>
       <label class="field"><span>Name this device <small class="muted">(optional)</small></span><input id="setup-device" maxlength="60" placeholder="My phone"></label>
+      <label class="trust"><input type="checkbox" id="trust-setup" checked><span><b>Keep me signed in on this device</b><small>Only on your own phone or computer. You stay signed in for up to 30 days, until you sign out.</small></span></label>
       <p class="err" id="e-setup"></p>
       <button class="btn primary block big" id="b-setup" type="button"><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Create passkey</button>
     </div>
@@ -80,9 +83,19 @@
     <a href="/admin" id="n-admin" class="hidden"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Admin</span></a>
   </nav>
   <div class="me">
-    <span class="avatar" id="me-avatar"></span>
-    <div class="me-text"><b id="me-name"></b><small id="me-role"></small></div>
+    <button class="lang-btn notranslate" id="b-lang" type="button"></button>
+    <button class="me-btn" id="b-account" type="button" aria-haspopup="true" aria-expanded="false">
+      <span class="avatar" id="me-avatar"></span>
+      <span class="me-text"><b id="me-name"></b><small id="me-role"></small></span>
+    </button>
     <button class="icon-btn" id="b-logout" title="Sign out" aria-label="Sign out"><svg><use href="/static/icons.svg#i-log-out"/></svg></button>
+    <div id="acct" class="acct hidden" role="dialog" aria-label="Your account">
+      <p class="acct-h">This device</p>
+      <div id="acct-this" class="acct-this"></div>
+      <p class="acct-h">Trusted devices</p>
+      <ul id="acct-devs" class="acct-devs"></ul>
+      <p class="fine">A trusted device stays signed in for up to 30 days. Signing out on a device stops trusting it.</p>
+    </div>
   </div>
 </header>
 
@@ -326,6 +339,7 @@
 <script src="/static/vendor/simplewebauthn-browser.min.js"></script>
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
