@@ -263,6 +263,16 @@ export default async (req, context) => {
     const reply = (data, status = 200) => json(data, status, refresh);
     const isAdmin = me.role === "admin";
 
+    // Rough position from the visitor's internet connection (city level), worked out by Netlify
+    // itself. Used like Google/Yandex Maps do: to show the right area when the phone's own
+    // location is blocked or slow. Nothing is sent to any other service.
+    if (p === "/api/approx-location" && m === "GET") {
+      const g = (context && context.geo) || {};
+      const lat = Number(g.latitude), lon = Number(g.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) throw new HttpError(404, "Unknown");
+      return reply({ lat, lon, city: g.city || "", country: (g.country && g.country.name) || "" });
+    }
+
     if (p === "/api/me" && m === "GET")
       return reply({ username: me.username, full_name: me.full_name, role: me.role, app_name: APP_NAME() });
 

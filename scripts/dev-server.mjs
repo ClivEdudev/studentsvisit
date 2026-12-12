@@ -37,7 +37,7 @@ http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const url = new URL(req.url, `http://${req.headers.host}`);
   const request = new Request(url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks) });
-  const ctx = { ip: req.socket.remoteAddress };
+  const ctx = { ip: req.socket.remoteAddress, geo: { city: "Andijan", latitude: 40.7821, longitude: 72.3442, country: { name: "Uzbekistan" } } };
   const r = url.pathname.startsWith("/api/") ? await api(request, ctx) : await staticFile(url, request);
   const headers = {}; r.headers.forEach((v, k) => { headers[k] = k === "set-cookie" ? r.headers.getSetCookie() : v; });
   res.writeHead(r.status, headers);

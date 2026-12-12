@@ -178,7 +178,7 @@
       N.map.on("zoomend moveend", () => layoutPins());
     }
     setTimeout(() => N.map.invalidateSize(), 50);
-    if (!N.pick && N.watch === null) startWatch();
+    if (!N.pick && N.watch === null && !N.started) firstLocate();
   }
 
   function setStatus(text, live) { $("#status").textContent = text; $("#loc-dot").classList.toggle("live", !!live); }
@@ -190,7 +190,15 @@
   const isIOS = /iPhone|iPad|iPod/.test(ua), isAndroid = /Android/.test(ua);
   function locHelp(kind) {
     const box = $("#lochelp");
-    if (!kind) { show(box, false); return; }
+    if (!kind) { show(box, false); box.classList.remove("ask"); return; }
+    if (kind === "ask") {
+      box.classList.add("ask");
+      box.replaceChildren(el("b", null, "Find where you are"),
+        el("p", null, "Tap the button and allow location when your phone asks. It's only used to list the students around you and is never saved."),
+        el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"));
+      show(box); return;
+    }
+    box.classList.remove("ask");
     const steps = kind === "denied"
       ? (isIOS ? ["Open Settings → Privacy & Security → Location Services and turn it on.",
                   "In the same list, tap Safari Websites (or Chrome) → While Using the App.",
@@ -211,6 +219,29 @@
         el("button", { class: "btn sm", type: "button", onclick: () => $("#b-pick").click() }, icon("crosshair"), "Choose on map")));
     show(box);
   }
+  // Like Google/Yandex Maps in a browser: show the right area at once from the internet connection,
+  // then ask for the phone's exact position. If permission was already given, start straight away;
+  // otherwise wait for a tap on "Find me", because many phones silently block location requests
+  // that weren't started by a tap.
+  async function approxFallback(reason) {
+    if (N.pos && (!N.pos.approx || N.pos.manual)) return;
+    try {
+      const r = await api("GET", "/api/approx-location");
+      if (N.pos && !N.pos.approx) return;
+      N.pos = null;
+      setPos(r.lat, r.lon, 3000, false, true);
+      setStatus(`Showing ${r.city || "your city"} roughly${reason ? " · " + reason : ""}`);
+    } catch (_) { /* no rough position available; the help box explains what to do */ }
+  }
+  async function firstLocate() {
+    N.started = true;
+    let state = "prompt";
+    try { if (navigator.permissions && navigator.permissions.query) state = (await navigator.permissions.query({ name: "geolocation" })).state; } catch (_) {}
+    if (state === "granted") { startWatch(); return; }
+    approxFallback(state === "denied" ? "location is blocked" : "tap Find me for your exact spot");
+    if (state === "denied") { setStatus("Location is blocked."); locHelp("denied"); }
+    else locHelp("ask");
+  }
   function startWatch() {
     if (!window.isSecureContext) { setStatus("Location needs https."); locHelp("insecure"); return; }
     if (!("geolocation" in navigator)) { setStatus("This browser can't share location."); locHelp("unavailable"); return; }
@@ -222,8 +253,8 @@
       setPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, false);
     };
     const fail = (err) => {
-      if (err.code === 1) { setStatus("Location is blocked."); locHelp("denied"); stopWatch(); return; }
-      if (!gotFix) { setStatus("Still searching for your position…"); if (err.code === 2 || N.triedCoarse) locHelp("unavailable"); }
+      if (err.code === 1) { setStatus("Location is blocked."); locHelp("denied"); stopWatch(); approxFallback("location is blocked"); return; }
+      if (!gotFix) { setStatus("Still searching for your position…"); if (err.code === 2 || N.triedCoarse) { locHelp("unavailable"); approxFallback("still waiting for GPS"); } }
     };
     // 1. quick approximate position
     navigator.geolocation.getCurrentPosition((p) => ok(p, false), (e) => { N.triedCoarse = true; fail(e); },
@@ -233,7 +264,7 @@
       { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 });
     // If nothing at all arrives within 25 s, say so instead of waiting forever.
     clearTimeout(N.locTimer);
-    N.locTimer = setTimeout(() => { if (!gotFix && !N.pick) { setStatus("Still searching for your position…"); locHelp("unavailable"); } }, 25000);
+    N.locTimer = setTimeout(() => { if (!gotFix && !N.pick) { locHelp("unavailable"); approxFallback("still waiting for GPS"); } }, 20000);
     if (navigator.permissions && navigator.permissions.query) {
       navigator.permissions.query({ name: "geolocation" }).then((st) => {
         if (st.state === "denied") { setStatus("Location is blocked."); locHelp("denied"); }
@@ -244,7 +275,7 @@
   function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; clearTimeout(N.locTimer); }
 
   $("#b-locate").addEventListener("click", () => {
-    N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
+    N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
     stopWatch(); startWatch();
     if (N.pos && !N.pos.manual) N.map.flyTo([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15), { duration: .6 });
   });
@@ -265,12 +296,12 @@
   $("#flt").addEventListener("input", (e) => { N.q = e.target.value.trim().toLowerCase(); renderList(); });
   $("#handle").addEventListener("click", () => $("#v-map").classList.toggle("full"));
 
-  function setPos(lat, lon, acc, manual) {
-    const first = !N.pos || manual !== N.pos.manual;
-    N.pos = { lat, lon, acc, manual };
+  function setPos(lat, lon, acc, manual, approx) {
+    const first = !N.pos || manual !== N.pos.manual || (N.pos.approx && !approx);
+    N.pos = { lat, lon, acc, manual, approx: !!approx };
     drawMe();
     if (manual) { show($("#pickhint"), false); }
-    if (first || manual) N.map.flyTo([lat, lon], Math.max(N.map.getZoom(), 15), { duration: .6 });
+    if (first || manual) N.map.flyTo([lat, lon], approx ? 14 : Math.max(N.map.getZoom(), 15), { duration: .6 });
     fetchNearby(!!manual);
   }
 
@@ -282,7 +313,8 @@
       N.acc = L.circle(ll, { radius: 1, stroke: false, fillColor: "#1f5c46", fillOpacity: 0.1, interactive: false }).addTo(N.map);
       N.ring = L.circle(ll, { radius: N.radius, color: "#1f5c46", weight: 1.5, opacity: .7, dashArray: "6 6", fillColor: "#1f5c46", fillOpacity: .04, interactive: false }).addTo(N.map);
     }
-    N.me.setLatLng(ll); N.acc.setLatLng(ll).setRadius(N.pos.acc || 1); N.ring.setLatLng(ll).setRadius(N.radius);
+    N.me.setLatLng(ll); N.acc.setLatLng(ll).setRadius(N.pos.approx ? 1 : (N.pos.acc || 1)); N.ring.setLatLng(ll).setRadius(N.radius);
+    N.me.setOpacity(N.pos.approx ? 0 : 1);   // a rough city-level position gets no "you are here" dot
   }
 
   function moved(a, b) {
@@ -301,6 +333,7 @@
       const r = await api("GET", `/api/nearby?lat=${p.lat.toFixed(6)}&lon=${p.lon.toFixed(6)}&r=${N.radius}`);
       N.lastFetch = { lat: p.lat, lon: p.lon };
       N.list = r.students;
+      if (p.approx) { N.lastFetch = { lat: p.lat, lon: p.lon }; N.list = r.students; drawMarkers(); renderList(); return; }
       setStatus(p.manual ? "Around the chosen point" : p.acc > 150 ? `Approximate · within ${fmtDist(p.acc)} (sharpening…)` : `Live · accurate to ${Math.round(p.acc)} m`, !p.manual);
       drawMarkers(); renderList();
       if (N.current) { const s = N.list.find((x) => x.id === N.current.id); if (s) { N.current = s; fillDirection(s); } }
