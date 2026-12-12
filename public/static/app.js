@@ -625,7 +625,9 @@
     student_added: "Added student", student_updated: "Edited student", student_deleted: "Deleted student",
     user_created: "Created account", user_reset: "Reset account", user_disable: "Disabled account",
     user_enable: "Enabled account", user_link: "Made a setup link", setup: "First admin set up",
-    passkey_added: "Added a passkey", admin_recovered: "Admin recovered (setup key)"
+    passkey_added: "Added a passkey", admin_recovered: "Admin recovered (setup key)",
+    telegram_added: "Registered via Telegram", telegram_updated: "Updated via Telegram", telegram_deleted: "Deleted own data via Telegram",
+    telegram_connected: "Connected the Telegram bot", student_checked: "Checked a Telegram registration", phone_location_link: "Used phone location"
   };
   const actionDot = (a) => /fail|block|delete|disable|reset/.test(a) ? "warn" : /visit|login$|added/.test(a) ? "ok" : "";
 
@@ -639,7 +641,35 @@
     if (load) load();
   }
 
+  async function loadTelegram() {
+    const body = $("#tg-body");
+    try {
+      const r = await api("GET", "/api/admin/telegram");
+      if (!r.configured) {
+        body.replaceChildren(el("p", null, "Students can register themselves, with their home location, through a Telegram bot."),
+          el("ol", null,
+            el("li", null, "In Telegram, open @BotFather, send /newbot and follow the steps. It gives you a token."),
+            el("li", null, "In Cloudflare, add the token as a Secret named TELEGRAM_BOT_TOKEN, then retry the latest deployment."),
+            el("li", null, "Come back here and press Connect bot.")));
+        return;
+      }
+      if (!r.token_ok) { body.replaceChildren(el("p", { class: "err" }, "Telegram didn't accept TELEGRAM_BOT_TOKEN. Check the token in Cloudflare.")); return; }
+      const link = `https://t.me/${r.bot}`;
+      const connect = el("button", { class: "btn sm" + (r.connected ? "" : " primary"), type: "button", onclick: async () => {
+        try { await api("POST", "/api/admin/telegram/connect", {}); toast("Bot connected"); loadTelegram(); } catch (e) { toast(e.message); } } },
+        icon("rotate-ccw"), r.connected ? "Reconnect" : "Connect bot");
+      body.replaceChildren(
+        el("div", { class: "botlink" }, r.connected ? el("span", { class: "ok-text" }, icon("circle-check"), "Connected") : el("span", { class: "warn-text" }, "Not connected yet"),
+          el("a", { href: link, target: "_blank", rel: "noopener" }, "@" + r.bot)),
+        el("p", null, r.connected ? "Share this link with students. Each one answers a few questions and sends their home location; they then appear under Students with a Telegram tag." : "Press Connect bot so Telegram sends students' answers to this site."),
+        r.last_error ? el("p", { class: "err" }, "Last Telegram error: " + r.last_error) : null,
+        el("div", { class: "row" }, connect,
+          el("button", { class: "btn sm", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(link); toast("Link copied"); } catch (_) { prompt("Bot link:", link); } } }, icon("copy"), "Copy bot link")));
+    } catch (e) { body.textContent = e.message; }
+  }
+
   async function loadStats() {
+    loadTelegram();
     try {
       const r = await api("GET", "/api/admin/stats");
       $("#o-students").textContent = r.students; $("#o-missing").textContent = r.missing;
@@ -668,11 +698,16 @@
       for (const s of r.students) {
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(cleanName(s.full_name), "", facColor(s.faculty)),
-            el("div", null, el("b", null, s.full_name), el("small", null, s.student_no)))),
+            el("div", null, el("b", null, s.full_name,
+              s.source === "telegram" ? el("span", { class: "tg-chip" + (s.checked ? "" : " new"), title: s.checked ? "Registered via Telegram, checked" : "Registered via Telegram, not checked yet" }, s.checked ? "Telegram" : "Telegram · new") : null),
+              el("small", null, s.student_no)))),
           el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"), s.group_name ? el("small", { class: "muted" }, s.group_name) : null),
           el("td", { class: "muted" }, s.address || "—"),
           el("td", null, s.lat === null ? el("span", { class: "warn-text" }, icon("map-pin"), "Missing") : el("span", { class: "ok-text" }, icon("check"), "Placed")),
-          el("td", { class: "td-actions" }, el("button", { class: "btn sm", onclick: () => editStudent(s) }, icon("pencil"), "Edit"))));
+          el("td", { class: "td-actions" }, el("div", { class: "row end" },
+            s.source === "telegram" && !s.checked ? el("button", { class: "btn sm", onclick: async () => {
+              try { await api("POST", `/api/admin/students/${s.id}/checked`, {}); toast("Marked as checked"); loadStudents(); } catch (e) { toast(e.message); } } }, icon("check"), "Mark checked") : null,
+            el("button", { class: "btn sm", onclick: () => editStudent(s) }, icon("pencil"), "Edit")))));
       }
     } catch (e) { toast(e.message); }
   }

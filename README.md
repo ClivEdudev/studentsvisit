@@ -58,6 +58,26 @@ pmtiles extract https://build.protomaps.com/20261201.pmtiles map.pmtiles --bbox=
 
 Use a recent date from https://maps.protomaps.com/builds. The GitHub job in `.github/workflows/map.yml` does this for you: Actions → Update map → Run workflow. The file must stay under 25 MiB, Cloudflare's per-file limit; the job lowers the detail automatically if needed. Until then, the app shows a dotted background with exact positions.
 
+## Telegram registration bot
+
+Students can register themselves through a Telegram bot, which asks its questions in Uzbek:
+1. **Consent:** the bot explains the purpose and asks the student to agree.
+2. **Details:** full name, student ID, faculty, group, phone and home address.
+3. **Home location:** sent as the phone's GPS position, or as a point picked on the map inside Telegram.
+4. **Confirmation:** the student checks a summary and confirms.
+
+The student then appears under Students with a "Telegram · new" tag until an admin presses **Mark checked**.
+- **Changes and removal:** students can update their details with /start and remove everything with /delete.
+- **One account per record:** a Telegram account can't overwrite another student's record.
+- **Distance check:** locations more than 120 km from the institute are rejected.
+
+**Setup:**
+1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. Copy the token it gives you.
+2. In Cloudflare, add it as a **Secret** named `TELEGRAM_BOT_TOKEN`. Optionally add `SV_INSTITUTE`, the institute's name as the bot should say it. Then retry the latest deployment.
+3. In the app, go to Admin → Overview → Telegram registration bot → **Connect bot**. Share the bot link with students.
+
+**How messages are checked:** Telegram sends each message to `/api/telegram/hook` with a secret header worked out from the token, and anything without it is ignored. The conversation's progress is stored encrypted, like everything else. Note that Telegram itself sees the messages students send to the bot.
+
 ## Daily use
 
 - **Nearby** (phone): allow location, choose a radius, then tap a student to see the direction, distance, phone, address and visit history. Press **Mark as visited** after the visit.
@@ -86,6 +106,7 @@ Local data goes to `.local-data/`, encrypted with a test key.
 ```
 functions/api/[[path]].js   Cloudflare entry point for /api/*
 lib/app.mjs                 the back end: passkey sign-in, students, visits, phone location, admin
+lib/bot.mjs                 the Telegram registration bot
 lib/                        signing, encryption (Web Crypto), storage (D1)
 public/                     the app, plus _headers (security headers for Cloudflare)
 scripts/                    secrets generator, demo data, local test server

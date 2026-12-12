@@ -267,7 +267,8 @@ textarea{resize:vertical}
 .ic.blue{background:var(--accent-soft);color:var(--accent)} .ic.coral{background:var(--todo-soft);color:var(--todo)}
 .ic.green{background:var(--done-soft);color:var(--done)} .ic.violet{background:var(--violet-soft);color:var(--violet)}
 .ic.big{width:56px;height:56px;border-radius:18px} .ic.big svg{width:26px;height:26px}
-.two{display:grid;grid-template-columns:1fr 1.3fr;gap:14px;margin-top:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.two>.box:last-child:nth-child(odd){grid-column:1/-1}
 .box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:6px 20px 18px}
 .bar{height:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:10px;transition:width .8s var(--ease)}
@@ -381,3 +382,7 @@ textarea{resize:vertical}
 .share-state{background:var(--accent-soft);border-radius:var(--r);padding:14px;margin:12px 0;font-size:14px}
 .share-state b{display:block;font-size:22px;font-family:var(--serif);margin-bottom:2px}
 .lochelp .why{display:block;margin-top:8px;font-size:12px;color:var(--text-3)}
+.tg-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-left:6px;vertical-align:1px}
+.tg-chip.new{background:var(--gold-soft);color:#8a5a00}
+#tg-body ol{margin:6px 0 10px;padding-left:18px;display:grid;gap:4px;color:var(--text-2);font-size:13.5px}
+#tg-body .botlink{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:600}
