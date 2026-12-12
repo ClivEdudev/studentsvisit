@@ -1,4 +1,9 @@
 "use strict";
+// Small fallbacks so older phones and browsers (Safari 13, Chrome < 86, Samsung Internet) still work.
+(function () {
+  const P = [Element.prototype, Document.prototype, DocumentFragment.prototype];
+  P.forEach((p) => { if (!p.replaceChildren) p.replaceChildren = function () { while (this.firstChild) this.removeChild(this.firstChild); this.append.apply(this, arguments); }; });
+})();
 (() => {
   const CENTRE = [40.7836, 72.3445]; // Andijan, near the institute
   const $ = (s) => document.querySelector(s);
@@ -74,11 +79,40 @@
 
   let ME = null, HAS_MAP = false;
 
+  // ------------------------------------------------------------ browser checks
+  // Links opened from Telegram, Instagram, Facebook and similar apps often load inside the app's
+  // own mini-browser, which usually can't use passkeys or location. Spot that and offer to open
+  // the page in the phone's real browser instead.
+  const UA = navigator.userAgent;
+  const IN_APP = /Telegram|Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|Snapchat|TikTok|; wv\)/i.test(UA);
+  const ANDROID = /Android/i.test(UA), IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  function browserNotice(where) {
+    const box = $(where);
+    if (!box) return;
+    const passkeysOk = !!(window.PublicKeyCredential);
+    if (!IN_APP && passkeysOk) { show(box, false); return; }
+    const url = location.href;
+    const copy = el("button", { class: "btn sm", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(url); toast("Link copied. Paste it into Chrome or Safari."); }
+      catch (_) { prompt("Copy this link and open it in Chrome or Safari:", url); } } }, icon("copy"), "Copy link");
+    const kids = [el("b", null, IN_APP ? "Open this page in your browser" : "This browser is too old for passkeys")];
+    if (IN_APP) {
+      kids.push(el("p", null, IOS ? "You're inside another app's mini-browser. Tap the ⋯ or share button and choose Open in Safari."
+        : "You're inside another app's mini-browser, which can't use fingerprint sign-in or location. Open it in Chrome."));
+      const row = el("div", { class: "row" });
+      if (ANDROID) row.append(el("a", { class: "btn sm primary", href: `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end` }, icon("external-link"), "Open in Chrome"));
+      row.append(copy); kids.push(row);
+    } else {
+      kids.push(el("p", null, "Update this browser, or open the page in an up-to-date Chrome, Safari, Edge, Firefox or Samsung Internet."), copy);
+    }
+    box.replaceChildren(...kids); show(box);
+  }
+
   // ------------------------------------------------------------ passkey sign-in + setup
   const WA = window.SimpleWebAuthnBrowser;
   function showAuth(which) {
     $$("#topbar, #v-map, #v-admin").forEach((e) => show(e, false));
-    show($("#v-login"));
+    show($("#v-login")); browserNotice("#auth-notice");
     ["#f-login", "#f-setup"].forEach((f) => show($(f), f === which));
   }
   function passkeyError(e) {
@@ -90,7 +124,7 @@
 
   $("#b-passkey").addEventListener("click", async () => {
     const btn = $("#b-passkey"); $("#e-login").textContent = "";
-    if (!supportsPasskeys()) { $("#e-login").textContent = "This browser can't use passkeys. Use an up-to-date Chrome or Safari."; return; }
+    if (!supportsPasskeys()) { browserNotice("#auth-notice"); $("#e-login").textContent = "This browser can't use passkeys. Open the page in Chrome, Safari, Edge, Firefox or Samsung Internet."; return; }
     btn.disabled = true;
     try {
       const opts = await api("POST", "/api/login/options", {});
@@ -119,7 +153,7 @@
   }
   $("#b-setup").addEventListener("click", async () => {
     const btn = $("#b-setup"); $("#e-setup").textContent = "";
-    if (!supportsPasskeys()) { $("#e-setup").textContent = "This browser can't use passkeys. Use an up-to-date Chrome or Safari."; return; }
+    if (!supportsPasskeys()) { browserNotice("#auth-notice"); $("#e-setup").textContent = "This browser can't use passkeys. Open the link in Chrome, Safari, Edge, Firefox or Samsung Internet."; return; }
     btn.disabled = true;
     try {
       const t = encodeURIComponent(SETUP_TOKEN);
@@ -168,7 +202,7 @@
               radius: 1000, watch: null, pick: false, busy: false, current: null, list: [], filter: "all", q: "" };
 
   function initNearby() {
-    show($("#v-map"));
+    show($("#v-map")); if (IN_APP) browserNotice("#map-notice");
     show($("#nomap"), !HAS_MAP);
     if (!N.map) {
       N.map = newMap("map", 14);
@@ -488,7 +522,8 @@
   function openTab(tab) {
     $$(".side button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
     $$(".tabpane").forEach((p) => show(p, p.id === "t-" + tab));
-    ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit })[tab]?.();
+    const load = ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit })[tab];
+    if (load) load();
   }
 
   async function loadStats() {
