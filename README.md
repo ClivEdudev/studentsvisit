@@ -12,7 +12,7 @@ A private web app for institute staff. Staff open it on their phone, and it list
 - **Sessions:** You're signed out after 30 minutes idle and always after 12 hours.
 - **Rate limits:** Repeated failed attempts from one connection are slowed down.
 
-**Student data is encrypted before it's stored.** Records live in Netlify Blobs, encrypted with AES-256-GCM using your own key (`SV_DATA_KEY`).
+**Student data is encrypted before it's stored.** Records live in a Cloudflare D1 database, encrypted with AES-256-GCM using your own key (`SV_DATA_KEY`).
 
 **Also:**
 - Cookies are `__Host-`, HttpOnly, Secure and SameSite, and the app blocks cross-site requests.
@@ -20,26 +20,32 @@ A private web app for institute staff. Staff open it on their phone, and it list
 - No Google, Yandex or analytics. The site is marked `noindex` so search engines don't list it.
 - The activity log records sign-ins, failed attempts, searches, records opened, visits, imports, exports and account changes. A staff member's position is never stored.
 
-## Deploying to Netlify
+## Deploying to Cloudflare Pages (free, unlimited deploys)
 
-1. **Deploy this folder** to the Netlify site. Build command: none. Publish directory: `public`.
-2. **Add the environment variables** under Site configuration → Environment variables: `SV_DATA_KEY`, `SV_SESSION_SECRET` and `SV_SETUP_KEY`. `npm run secrets` makes fresh values. Then redeploy so the functions pick them up.
-3. **Create the first admin.** On your own phone, open `https://<your-site>.netlify.app/setup/<SV_SETUP_KEY>` and press **Create passkey**. This link only works while there are no accounts.
-4. **Delete `SV_SETUP_KEY`** and redeploy.
+1. **Create the database:** In the Cloudflare dashboard, go to **Storage & Databases → D1 → Create** and name it `studentvisits`.
+2. **Create the site:** Go to **Workers & Pages → Create → Pages → Connect to Git** and choose this repository.
+   - Framework preset: **None**. Build command: leave empty. Build output directory: `public`.
+   - Choose a hard-to-guess project name, since it becomes the address `<name>.pages.dev`.
+3. **Connect the database:** Go to the project's **Settings → Bindings → Add → D1 database**. Variable name: `DB`. Database: `studentvisits`.
+4. **Add the secrets:** Under **Settings → Variables and Secrets**, add `SV_DATA_KEY`, `SV_SESSION_SECRET` and `SV_SETUP_KEY`, each as type **Secret**. `npm run secrets` makes fresh values.
+5. **Redeploy:** Go to **Deployments → ⋯ → Retry deployment**, so the bindings and secrets take effect.
+6. **Create the first admin:** On your phone, open `https://<name>.pages.dev/setup/<SV_SETUP_KEY>` and press **Create passkey**.
+7. **Delete `SV_SETUP_KEY`** and redeploy.
+8. **Add staff:** Go to Admin → Staff accounts → Create, then send the setup link privately.
+
+Every push to `main` redeploys automatically. Cloudflare's free plan allows plenty of builds a month and doesn't pause sites.
+
+**Keep these safe:**
+- **Cloudflare and GitHub accounts:** Turn on two-factor sign-in for both. Whoever controls the Cloudflare account controls the site and its data.
+- **The data key:** Never change `SV_DATA_KEY` once real data exists, because the data can't be read without it. Keep a copy offline.
+- **The session secret:** Changing `SV_SESSION_SECRET` signs everyone out.
+- **Your admin passkey:** Add a second admin device with **Add device**, so a lost phone doesn't lock you out.
 
 **Locked out, or renamed the site?** A passkey only works on the exact address where it was created, so renaming the site (or moving to a custom domain) makes every passkey stop working. To recover:
-1. Add `SV_SETUP_KEY` again, with any new random value of 24+ characters, and redeploy.
+1. Add `SV_SETUP_KEY` again (as a Secret), with any new random value of 24+ characters, and redeploy.
 2. Open `https://<site>/setup/<that value>` to give the first admin a new passkey. Old passkeys are removed and old sessions are signed out.
 3. Delete `SV_SETUP_KEY` again and redeploy.
 4. Then use **Reset** on each staff account and send them new setup links.
-5. **Add staff:** Admin → Staff accounts → Create. Send the setup link privately.
-
-**Keep these safe:**
-- **Netlify and GitHub accounts:** Turn on two-factor sign-in. Whoever controls the Netlify account controls the site and its data.
-- **The data key:** Never change `SV_DATA_KEY` once real data exists, because the data can't be read without it. Keep a copy offline.
-- **The session secret:** Changing `SV_SESSION_SECRET` signs everyone out.
-- **Previews:** Turn off deploy previews and branch deploys.
-- **Your admin passkey:** Add a second admin device with **Add device**, so a lost phone doesn't lock you out.
 
 ## Adding the Andijan street map
 
@@ -50,7 +56,7 @@ Run this once, on any computer:
 pmtiles extract https://build.protomaps.com/20261201.pmtiles map.pmtiles --bbox=71.80,40.40,73.20,41.10
 ```
 
-Use a recent date from https://maps.protomaps.com/builds. Put `map.pmtiles` in the `public/` folder, commit it and push. Until then, the app shows a dotted background with exact positions.
+Use a recent date from https://maps.protomaps.com/builds. The GitHub job in `.github/workflows/map.yml` does this for you: Actions → Update map → Run workflow. The file must stay under 25 MiB, Cloudflare's per-file limit; the job lowers the detail automatically if needed. Until then, the app shows a dotted background with exact positions.
 
 ## Daily use
 
@@ -78,8 +84,10 @@ Local data goes to `.local-data/`, encrypted with a test key.
 ## Files
 
 ```
-netlify/functions/api.mjs        the back end (passkey sign-in, students, visits, admin)
-lib/                             signing, encryption, storage
-public/                          the app (index.html, static/app.js, static/app.css, fonts, icons, map code)
-scripts/                         secrets generator, demo data, local test server
+functions/api/[[path]].js   Cloudflare entry point for /api/*
+lib/app.mjs                 the back end: passkey sign-in, students, visits, phone location, admin
+lib/                        signing, encryption (Web Crypto), storage (D1)
+public/                     the app, plus _headers (security headers for Cloudflare)
+scripts/                    secrets generator, demo data, local test server
+.github/workflows/map.yml   downloads the Andijan street map
 ```

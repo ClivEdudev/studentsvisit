@@ -26,8 +26,8 @@ jobs:
           BBOX=71.80,40.40,73.20,41.10
           ./pmtiles extract "https://build.protomaps.com/$BUILD" public/map.pmtiles --bbox=$BBOX --maxzoom=15
           SIZE=$(stat -c %s public/map.pmtiles)
-          if [ "$SIZE" -gt 90000000 ]; then
-            echo "Too big for GitHub ($SIZE bytes), retrying with less detail"
+          if [ "$SIZE" -gt 25000000 ]; then
+            echo "Too big for Cloudflare Pages (25 MiB per file): $SIZE bytes, retrying with less detail"
             ./pmtiles extract "https://build.protomaps.com/$BUILD" public/map.pmtiles --bbox=$BBOX --maxzoom=14
           fi
           ls -lh public/map.pmtiles

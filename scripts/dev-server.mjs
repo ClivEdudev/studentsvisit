@@ -1,35 +1,61 @@
-// Local test server that behaves like Netlify: static files plus the API function.
-// Data goes to ./.local-data (encrypted). Uses plain http, so cookies drop their "Secure" flag.
+// Local test server that behaves like Cloudflare Pages: static files from public/ (with the
+// same headers), unknown paths fall back to index.html, and /api/* goes to the back end.
+// Data goes to ./.local-data, encrypted with a test key. Plain http, so cookies drop "Secure".
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { handle } from "../lib/app.mjs";
+import { useLocal } from "../lib/store.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-process.env.SV_LOCAL_DIR ||= path.join(root, ".local-data");
-process.env.SV_INSECURE_DEV = "1";
-process.env.SV_DATA_KEY ||= crypto.createHash("sha256").update("local-dev-only").digest("base64");
-process.env.SV_SESSION_SECRET ||= "local-dev-session-secret-0123456789abcdef";
-process.env.SV_SETUP_KEY ||= "local-setup-key-0123456789abcdef";
-globalThis.Netlify = { env: { get: (k) => process.env[k] } };
+const dataDir = process.env.SV_LOCAL_DIR || path.join(root, ".local-data");
+const env = {
+  SV_INSECURE_DEV: "1",
+  SV_DATA_KEY: crypto.createHash("sha256").update("local-dev-only").digest("base64"),
+  SV_SESSION_SECRET: "local-dev-session-secret-0123456789abcdef",
+  SV_SETUP_KEY: "local-setup-key-0123456789abcdef",
+};
 
-const api = (await import("../netlify/functions/api.mjs")).default;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".pmtiles": "application/octet-stream" };
+// File-based stand-in for the D1 database, with the same version checks.
+const file = (k) => path.join(dataDir, encodeURIComponent(k));
+async function read(k) { try { return JSON.parse(await fs.readFile(file(k), "utf8")); } catch { return null; } }
+useLocal({
+  async get(k) { const r = await read(k); return r ? { data: r.v, ver: r.ver } : { data: null, ver: null }; },
+  async put(k, v, ver) {
+    await fs.mkdir(dataDir, { recursive: true });
+    const cur = await read(k);
+    if (ver === null && cur) return false;
+    if (typeof ver === "number" && (!cur || cur.ver !== ver)) return false;
+    await fs.writeFile(file(k), JSON.stringify({ v, ver: cur ? cur.ver + 1 : 1 }));
+    return true;
+  },
+  async del(k) { await fs.rm(file(k), { force: true }); },
+  async list(prefix) { try { return (await fs.readdir(dataDir)).map(decodeURIComponent).filter((k) => k.startsWith(prefix)).sort(); } catch { return []; } },
+});
 
+// Headers from public/_headers, applied like Cloudflare does.
+const rules = [];
+for (const block of (await fs.readFile(path.join(root, "public/_headers"), "utf8")).split(/\n(?=\S)/)) {
+  const [pat, ...lines] = block.split("\n").filter(Boolean);
+  rules.push({ pat: pat.trim(), headers: lines.map((l) => l.trim().split(/:\s(.+)/)).filter((x) => x[1]) });
+}
+const matches = (pat, p) => pat === p || (pat.endsWith("/*") && p.startsWith(pat.slice(0, -1)));
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".pmtiles": "application/octet-stream", ".txt": "text/plain" };
 async function staticFile(url, req) {
-  let p = url.pathname === "/" || url.pathname === "/admin" || url.pathname.startsWith("/setup/") || url.pathname.startsWith("/share/") ? "/index.html" : url.pathname;
-  const f = path.join(root, "public", path.normalize(p));
-  if (!f.startsWith(path.join(root, "public"))) return new Response("Not found", { status: 404 });
-  try {
-    const buf = await fs.readFile(f), type = TYPES[path.extname(f)] || "application/octet-stream";
-    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.get("range") || "");
-    if (m) {  // the map file is read in pieces, like Netlify's CDN serves it
-      const a = +m[1], b = m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
-      return new Response(buf.subarray(a, b + 1), { status: 206, headers: { "content-type": type, "content-range": `bytes ${a}-${b}/${buf.length}`, "accept-ranges": "bytes" } });
-    }
-    return new Response(req.method === "HEAD" ? null : buf, { headers: { "content-type": type, "accept-ranges": "bytes" } });
+  const pub = path.join(root, "public");
+  let f = path.join(pub, path.normalize(url.pathname));
+  let st = await fs.stat(f).catch(() => null);
+  if (st && st.isDirectory()) { f = path.join(f, "index.html"); st = await fs.stat(f).catch(() => null); }
+  if (!st || !f.startsWith(pub)) f = path.join(pub, "index.html");     // single-page app fallback
+  const buf = await fs.readFile(f), type = TYPES[path.extname(f)] || "application/octet-stream";
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.get("range") || "");
+  if (m) {
+    const a = +m[1], b = m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
+    return new Response(buf.subarray(a, b + 1), { status: 206, headers: { "content-type": type, "content-range": `bytes ${a}-${b}/${buf.length}`, "accept-ranges": "bytes" } });
   }
-  catch { return new Response("Not found", { status: 404 }); }
+  return new Response(req.method === "HEAD" ? null : buf, { headers: { "content-type": type, "accept-ranges": "bytes" } });
 }
 
 const port = +(process.env.PORT || 8888);
@@ -37,9 +63,11 @@ http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const url = new URL(req.url, `http://${req.headers.host}`);
   const request = new Request(url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks) });
-  const ctx = { ip: req.socket.remoteAddress, geo: { city: "Andijan", latitude: 40.7821, longitude: 72.3442, country: { name: "Uzbekistan" } } };
-  const r = url.pathname.startsWith("/api/") ? await api(request, ctx) : await staticFile(url, request);
-  const headers = {}; r.headers.forEach((v, k) => { headers[k] = k === "set-cookie" ? r.headers.getSetCookie() : v; });
+  const platform = { env, ip: req.socket.remoteAddress, geo: { city: "Andijan", latitude: "40.7821", longitude: "72.3442", country: { name: "UZ" } } };
+  const r = url.pathname.startsWith("/api/") ? await handle(request, platform) : await staticFile(url, request);
+  const headers = {};
+  if (!url.pathname.startsWith("/api/")) for (const rule of rules) if (matches(rule.pat, url.pathname)) for (const [k, v] of rule.headers) headers[k.toLowerCase()] = v;
+  r.headers.forEach((v, k) => { headers[k] = k === "set-cookie" ? r.headers.getSetCookie() : v; });
   res.writeHead(r.status, headers);
   res.end(Buffer.from(await r.arrayBuffer()));
-}).listen(port, () => console.log(`Local test server: http://localhost:${port}/setup/${process.env.SV_SETUP_KEY}  (first-run setup link)`));
+}).listen(port, () => console.log(`Local test server: http://localhost:${port}/setup/${env.SV_SETUP_KEY}  (first-run setup link)`));

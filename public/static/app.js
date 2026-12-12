@@ -530,6 +530,9 @@
     try {
       const r = await api("POST", "/api/share-start", {});
       PH.token = r.token;
+      if (!window.qrcode) await loadScript("/static/vendor/qrcode-generator.js");
+      const q = window.qrcode(0, "M"); q.addData(r.link); q.make();
+      r.qr = q.createDataURL(5, 2);
       const linkInput = el("input", { value: r.link, readonly: "readonly", class: "linkbox" });
       box.replaceChildren(el("b", null, "Use your phone's location"),
         el("div", { class: "qrrow" }, el("img", { src: r.qr, alt: "QR code to open on your phone" }),
