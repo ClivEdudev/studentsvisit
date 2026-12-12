@@ -238,6 +238,7 @@ textarea{resize:vertical}
 .d-fac svg{width:15px;height:15px}
 .fac-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
 .fac-chip i{width:8px;height:8px;border-radius:50%}
+.fac-sub{display:block;margin-top:3px;font-size:12px;color:var(--text-3)}
 .list .fac{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600}
 .list .fac i{width:7px;height:7px;border-radius:50%;flex:none}
 /* map markers */
@@ -436,3 +437,14 @@ textarea{resize:vertical}
 .acct-devs li small{display:block;color:var(--text-3);font-size:12px}
 .acct-devs .you{white-space:nowrap;display:inline-block;font-size:11px;font-weight:650;color:var(--accent);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-left:6px}
 @media (max-width:640px){.me-text{display:none}.me-btn{padding:3px}.acct{position:fixed;top:72px;left:12px;right:12px;width:auto}}
+
+/* ---- scrollbars: thin, themed, consistent in light and dark ---- */
+*{scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--text-3);background-clip:padding-box;border:3px solid transparent}
+::-webkit-scrollbar-corner{background:transparent}
+/* the nav rail keeps hiding its scrollbar on mobile */
+.side{scrollbar-width:none}
+.side::-webkit-scrollbar{display:none}

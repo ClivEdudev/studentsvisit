@@ -2,7 +2,13 @@
 // Small fallbacks so older phones and browsers (Safari 13, Chrome < 86, Samsung Internet) still work.
 (function () {
   const P = [Element.prototype, Document.prototype, DocumentFragment.prototype];
-  P.forEach((p) => { if (!p.replaceChildren) p.replaceChildren = function () { while (this.firstChild) this.removeChild(this.firstChild); this.append.apply(this, arguments); }; });
+  const clean = (a) => Array.prototype.filter.call(a, (k) => k !== null && k !== undefined && k !== false);
+  P.forEach((p) => {
+    const native = p.replaceChildren;
+    p.replaceChildren = native
+      ? function () { native.apply(this, clean(arguments)); }                                   // native, but skip empty children
+      : function () { while (this.firstChild) this.removeChild(this.firstChild); this.append.apply(this, clean(arguments)); };
+  });
 })();
 (() => {
   const CENTRE = [40.7836, 72.3445]; // Andijan, near the institute
@@ -862,7 +868,8 @@
               s.source === "telegram" ? el("span", { class: "tg-chip" + (s.status === "approved" ? "" : " new") },
                 s.status === "pending" ? "Telegram · waiting for tutor" : s.status === "rejected" ? "Telegram · returned" : "Telegram") : null),
               el("small", null, s.student_no)))),
-          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"), el("small", { class: "muted" }, [s.field, s.group_name].filter(Boolean).join(" · "))),
+          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"),
+            [s.field, s.group_name].filter(Boolean).length ? el("small", { class: "fac-sub" }, [s.field, s.group_name].filter(Boolean).join(" · ")) : null),
           el("td", { class: "muted" }, s.address || "—"),
           el("td", null, s.lat === null ? el("span", { class: "warn-text" }, icon("map-pin"), "Missing") : el("span", { class: "ok-text" }, icon("check"), "Placed")),
           el("td", { class: "td-actions" }, el("div", { class: "row end" },

@@ -305,6 +305,7 @@
     "Missing": "Yo'q",
     "Placed": "Belgilangan",
     "System": "Tizim",
+    "all students": "barcha talabalar",
     "Send it to them privately. They open it on their phone and confirm with fingerprint or face. It works once and won't be shown again.": "Uni shaxsan yuboring. U telefonida ochib, barmoq izi yoki yuzi bilan tasdiqlaydi. Havola bir marta ishlaydi va qayta ko'rsatilmaydi.",
     "Their old passkeys were removed and they were signed out. Send this new link privately.": "Eski kirish kalitlari o'chirildi va u tizimdan chiqarildi. Bu yangi havolani shaxsan yuboring.",
     "Send it privately. Opening it on another phone or computer adds a passkey for that device. It works once.": "Shaxsan yuboring. Uni boshqa telefon yoki kompyuterda ochsa, o'sha qurilma uchun kirish kaliti qo'shiladi. Bir marta ishlaydi.",
@@ -419,6 +420,7 @@
     [/^(Latitude|Longitude) isn't a number$/, (m, k) => `${k === "Latitude" ? "Kenglik" : "Uzunlik"} son emas`],
     [/^(.*) · (\d+)$/, (m, f, n) => UZ[f] ? `${UZ[f]} · ${n}` : m],
     [/^Telegram refused: (.+)$/, "Telegram rad etdi: $1"],
+    [/^(.+): (\d+) added, (\d+) updated, (\d+) errors$/, "$1: $2 ta qo'shildi, $3 ta yangilandi, $4 ta xato"],
   ];
 
   function tr(s) {
