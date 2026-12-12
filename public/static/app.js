@@ -225,13 +225,18 @@
   // that weren't started by a tap.
   async function approxFallback(reason) {
     if (N.pos && (!N.pos.approx || N.pos.manual)) return;
+    let lat = CENTRE[0], lon = CENTRE[1], label = "the institute area";
     try {
       const r = await api("GET", "/api/approx-location");
-      if (N.pos && !N.pos.approx) return;
-      N.pos = null;
-      setPos(r.lat, r.lon, 3000, false, true);
-      setStatus(`Showing ${r.city || "your city"} roughly${reason ? " · " + reason : ""}`);
-    } catch (_) { /* no rough position available; the help box explains what to do */ }
+      // Connection-based location is often wrong in Uzbekistan (many providers route through
+      // Tashkent), so only trust it when it lands within 40 km of the institute.
+      const dy = (r.lat - CENTRE[0]) * 111.3, dx = (r.lon - CENTRE[1]) * 111.3 * Math.cos(CENTRE[0] * Math.PI / 180);
+      if (Math.hypot(dx, dy) <= 40) { lat = r.lat; lon = r.lon; label = r.city || "your area"; }
+    } catch (_) { /* fall back to the institute */ }
+    if (N.pos && !N.pos.approx) return;
+    N.pos = null;
+    setPos(lat, lon, 3000, false, true);
+    setStatus(`Showing ${label}${reason ? " · " + reason : ""}`);
   }
   async function firstLocate() {
     N.started = true;
