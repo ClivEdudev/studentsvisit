@@ -118,7 +118,7 @@
   // ------------------------------------------------------------ passkey sign-in + setup
   const WA = window.SimpleWebAuthnBrowser;
   function showAuth(which) {
-    $$("#topbar, #v-map, #v-admin, #v-review").forEach((e) => show(e, false));
+    $$("#topbar, #v-map, #v-admin, #v-review, #v-profile").forEach((e) => show(e, false));
     show($("#v-login")); browserNotice("#auth-notice");
     ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
   }
@@ -174,34 +174,164 @@
   });
 
   // ------------------------------------------------------------ account menu: trusted devices
-  function renderAccount(me) {
-    const box = $("#acct-this");
+  // ------------------------------------------------------------ profile page
+  function renderDevices(me) {
+    const box = $("#pf-this");
     box.replaceChildren(...[me.trusted
       ? el("div", { class: "state" }, icon("shield-check"), "Trusted: you stay signed in here.")
       : el("div", { class: "state" }, icon("clock"), "Not trusted: you're signed out after 30 minutes without use."),
       me.trusted ? null : el("button", { class: "btn sm primary", type: "button", onclick: async () => {
-        try { await api("POST", "/api/me/trust", {}); toast("This device is now trusted"); refreshAccount(); } catch (e) { toast(e.message); } } }, icon("shield-check"), "Keep me signed in on this device")].filter(Boolean));
-    const ul = $("#acct-devs"); ul.replaceChildren();
+        try { await api("POST", "/api/me/trust", {}); toast("This device is now trusted"); refreshDevices(); } catch (e) { toast(e.message); } } }, icon("shield-check"), "Keep me signed in on this device")].filter(Boolean));
+    const ul = $("#pf-devs"); ul.replaceChildren();
     if (!me.devices.length) ul.append(el("li", { class: "muted" }, "None"));
-    for (const d of me.devices.slice().sort((a, b) => b.seen - a.seen)) {
+    for (const d of me.devices.slice().sort((a, b) => b.seen - a.seen))
       ul.append(el("li", null, icon("smartphone"),
-        el("div", { class: "grow" }, el("b", null, d.name), d.current ? el("span", { class: "you" }, "This device") : null,
-          el("small", null, "Last used ", relTime(d.seen))),
+        el("div", { class: "grow" }, el("b", null, d.name), d.current ? el("span", { class: "you" }, "This device") : null, el("small", null, "Last used ", relTime(d.seen))),
         el("button", { class: "btn sm", type: "button", onclick: async () => {
-          try { await api("POST", `/api/me/devices/${d.id}/remove`, {}); toast("Device removed"); refreshAccount(); } catch (e) { toast(e.message); } } }, "Remove")));
-    }
+          try { await api("POST", `/api/me/devices/${d.id}/remove`, {}); toast("Device removed"); refreshDevices(); } catch (e) { toast(e.message); } } }, "Remove")));
   }
-  async function refreshAccount() { try { renderAccount(await api("GET", "/api/me")); } catch (_) {} }
-  $("#b-account").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const open = $("#acct").classList.contains("hidden");
-    show($("#acct"), open); $("#b-account").setAttribute("aria-expanded", String(open));
-    if (open) refreshAccount();
+  async function refreshDevices() { try { renderDevices(await api("GET", "/api/me")); } catch (_) {} }
+
+  const PF = { students: [], period: "30" };
+  function initProfile() {
+    show($("#v-profile"));
+    $("#pf-name").textContent = ME.full_name || ME.username;
+    $("#pf-role").textContent = ME.role === "admin" ? "Administrator" : "Staff";
+    const lang = (window.SV_I18N && window.SV_I18N.lang) || "uz";
+    $("#pf-lang").value = lang;
+    $("#pf-lang").addEventListener("change", () => window.SV_I18N.set($("#pf-lang").value));
+    let theme = "system"; try { theme = localStorage.getItem("sv_theme") || "system"; } catch (_) {}
+    $("#pf-theme").value = theme;
+    $("#pf-theme").addEventListener("change", () => {
+      const t = $("#pf-theme").value;
+      try { localStorage.setItem("sv_theme", t); } catch (_) {}
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
+    });
+    const dl = $("#pf-details");
+    dl.replaceChildren(
+      el("dt", null, "Full name"), el("dd", null, ME.full_name || "—"),
+      el("dt", null, "Username"), el("dd", null, ME.username),
+      el("dt", null, "Role"), el("dd", null, ME.role === "admin" ? "Administrator" : "Staff"),
+      el("dt", null, "Telegram"), el("dd", null, ME.tg_linked ? el("span", { class: "ok-text" }, icon("send"), "Linked") : el("span", { class: "muted" }, "Not linked")));
+    renderDevices(ME);
+    $$("#pf-period button").forEach((b) => b.addEventListener("click", () => {
+      $$("#pf-period button").forEach((x) => x.classList.toggle("on", x === b)); PF.period = b.dataset.p; loadProfile();
+    }));
+    $("#pf-stu-q").addEventListener("input", renderPfStudents);
+    loadMyOrders();
+    loadProfile();
+  }
+  async function loadProfile() {
+    try {
+      const r = await api("GET", "/api/me/profile?period=" + PF.period);
+      PF.students = r.students;
+      const g = $("#pf-groups"); g.replaceChildren();
+      if (!r.groups.length) g.append(el("li", { class: "muted" }, ME.role === "admin" ? "You can see every group." : "No groups yet."));
+      for (const x of r.groups) g.append(el("li", null, el("span", { class: "gname" }, icon("users"), x.name), el("b", null, x.count)));
+      const v = $("#pf-visits"); v.replaceChildren();
+      $("#pf-vh").textContent = `Students I visited · ${r.distinct_visited}`;
+      if (!r.visits.length) v.append(el("li", { class: "muted" }, "No visits in this period."));
+      for (const x of r.visits) v.append(el("li", null, el("span", { class: "dot ok" }),
+        el("span", null, el("b", null, x.full_name), x.group_name ? ` · ${x.group_name}` : "", x.note ? el("small", { class: "vnote" }, x.note) : null),
+        el("span", { class: "when" }, relTime(x.at))));
+      renderPfStudents();
+    } catch (e) { toast(e.message); }
+  }
+  function renderPfStudents() {
+    const q = $("#pf-stu-q").value.trim().toLowerCase();
+    const ul = $("#pf-students"); ul.replaceChildren();
+    const list = PF.students.filter((s) => !q || [s.full_name, s.group_name, s.student_no, s.faculty, s.field].some((x) => (x || "").toLowerCase().includes(q)));
+    if (!list.length) { ul.append(el("li", { class: "muted" }, "No students")); return; }
+    for (const s of list.slice(0, 300)) {
+      const status = s.status === "pending" ? el("span", { class: "chip warn" }, "Waiting for tutor") : s.status === "rejected" ? el("span", { class: "chip warn" }, "Returned") : null;
+      ul.append(el("li", null,
+        avatar(cleanName(s.full_name), s.last_visit ? "done" : "", facColor(s.faculty)),
+        el("div", { class: "grow" }, el("b", null, s.full_name), el("small", null, [s.group_name, s.faculty, s.field].filter(Boolean).join(" · "))),
+        status, s.last_visit ? el("small", { class: "muted" }, "visited ", relTime(s.last_visit)) : el("small", { class: "todo-text" }, "not visited")));
+    }
+    if (list.length > 300) ul.append(el("li", { class: "muted" }, `+${list.length - 300} more`));
+  }
+  async function loadMyOrders() {
+    try {
+      const r = await api("GET", "/api/assignments");
+      const ul = $("#pf-orders"); ul.replaceChildren();
+      show($("#pf-orders-box"), r.mine.length > 0);
+      for (const a of r.mine) ul.append(orderCard(a, false));
+    } catch (_) { show($("#pf-orders-box"), false); }
+  }
+
+  // ------------------------------------------------------------ orders (shared card + admin tab)
+  function orderCard(a, isAdmin) {
+    const complete = a.done >= a.target, pct = a.target ? Math.min(100, Math.round((a.done / a.target) * 100)) : 0;
+    const bar = el("i"); bar.style.width = pct + "%";
+    const specific = (a.student_ids || []).length ? el("small", { class: "muted" }, `${a.specific_done.length} / ${a.student_ids.length} named students visited`) : null;
+    return el("li", { class: "order" + (complete ? " ok" : a.overdue ? " over" : "") },
+      el("div", { class: "order-top" },
+        el("div", { class: "grow" }, isAdmin ? el("b", null, a.tutor_name) : null,
+          el("span", { class: "order-target" }, `Visit ${a.target} students`), a.deadline ? el("span", { class: "order-by" }, " by " + a.deadline) : null),
+        el("span", { class: "order-count" + (complete ? " ok" : a.overdue ? " over" : "") }, `${a.done} / ${a.target}`),
+        isAdmin ? el("button", { class: "btn sm quiet", type: "button", title: "Delete", onclick: async () => {
+          if (!confirm("Delete this order?")) return;
+          try { await api("POST", `/api/admin/assignments/${a.id}`, { _delete: true }); toast("Order deleted"); loadOrders(); } catch (e) { toast(e.message); } } }, icon("trash-2")) : null),
+      a.note ? el("p", { class: "order-note" }, a.note) : null,
+      el("div", { class: "bar" }, bar), specific,
+      a.overdue && !complete ? el("small", { class: "todo-text" }, "Overdue") : complete ? el("small", { class: "ok-text" }, icon("circle-check"), "Done") : null);
+  }
+
+  const ORD = { picks: new Set(), tutorStudents: [], users: [] };
+  async function loadOrders() {
+    try {
+      const [r, us] = await Promise.all([api("GET", "/api/assignments"), api("GET", "/api/admin/users")]);
+      const sel = $("#ord-tutor"); const prev = sel.value;
+      sel.replaceChildren(el("option", { value: "" }, "— choose —"),
+        ...us.users.filter((u) => u.active).map((u) => el("option", { value: String(u.id) }, (u.full_name || u.username) + (u.groups && u.groups.length ? ` (${u.groups.join(", ")})` : ""))));
+      sel.value = prev;
+      ORD.users = us.users;
+      const ul = $("#ord-list"); ul.replaceChildren();
+      const all = r.all || [];
+      if (!all.length) ul.append(el("li", { class: "muted" }, "No orders yet."));
+      for (const a of all) ul.append(orderCard(a, true));
+    } catch (e) { toast(e.message); }
+  }
+  $("#ord-pick-toggle").addEventListener("click", () => {
+    const box = $("#ord-pick"); const open = box.classList.contains("hidden");
+    show(box, open);
+    if (open) loadTutorStudents();
   });
-  document.addEventListener("click", (e) => {
-    if (!$("#acct").classList.contains("hidden") && !e.target.closest("#acct, #b-account")) { show($("#acct"), false); $("#b-account").setAttribute("aria-expanded", "false"); }
+  $("#ord-tutor").addEventListener("change", () => { ORD.picks.clear(); if (!$("#ord-pick").classList.contains("hidden")) loadTutorStudents(); });
+  $("#ord-pick-q").addEventListener("input", renderPick);
+  async function loadTutorStudents() {
+    const tid = +$("#ord-tutor").value; const u = (ORD.users || []).find((x) => x.id === tid);
+    ORD.tutorStudents = [];
+    if (!u) { renderPick(); return; }
+    const groups = (u.groups || []).map((g) => g.toUpperCase().replace(/\s+/g, ""));
+    try {
+      const r = await api("GET", "/api/admin/students");
+      ORD.tutorStudents = (r.students || []).filter((s) => u.role === "admin" || groups.includes(String(s.group_name || "").toUpperCase().replace(/\s+/g, "")));
+    } catch (_) {}
+    renderPick();
+  }
+  function renderPick() {
+    const q = $("#ord-pick-q").value.trim().toLowerCase();
+    const ul = $("#ord-pick-list"); ul.replaceChildren();
+    const list = ORD.tutorStudents.filter((s) => !q || [s.full_name, s.group_name, s.student_no].some((x) => (x || "").toLowerCase().includes(q)));
+    if (!list.length) ul.append(el("li", { class: "muted" }, "No students"));
+    for (const s of list.slice(0, 200)) {
+      const on = ORD.picks.has(s.id);
+      ul.append(el("li", { class: on ? "on" : "", onclick: () => { if (ORD.picks.has(s.id)) ORD.picks.delete(s.id); else ORD.picks.add(s.id); renderPick(); } },
+        el("span", { class: "pk" }, on ? icon("check") : null), el("span", { class: "grow" }, el("b", null, s.full_name), el("small", null, [s.group_name, s.student_no].filter(Boolean).join(" · ")))));
+    }
+    $("#ord-pick-count").textContent = ORD.picks.size ? `${ORD.picks.size} selected` : "";
+  }
+  $("#b-order").addEventListener("click", async () => {
+    const tutor_id = +$("#ord-tutor").value, target = +$("#ord-target").value;
+    if (!tutor_id) return toast("Pick a tutor");
+    if (!(target > 0)) return toast("Enter how many students");
+    try {
+      await api("POST", "/api/admin/assignments", { tutor_id, target, deadline: $("#ord-deadline").value, note: $("#ord-note").value, student_ids: [...ORD.picks] });
+      toast("Order created"); ORD.picks.clear(); $("#ord-note").value = ""; show($("#ord-pick"), false); loadOrders();
+    } catch (e) { toast(e.message); }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#acct").classList.contains("hidden")) { show($("#acct"), false); $("#b-account").setAttribute("aria-expanded", "false"); } });
 
   $("#b-logout").addEventListener("click", async () => {
     try { await api("POST", "/api/logout"); } catch (_) {}
@@ -213,7 +343,8 @@
     const m = L.map(id, Object.assign({ zoomControl: false, attributionControl: true }, opts || {})).setView(CENTRE, zoom || 14);
     m.attributionControl.setPrefix(false);
     if (HAS_MAP && window.protomapsL) {
-      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      const forced = document.documentElement.getAttribute("data-theme");
+      const dark = forced ? forced === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
       protomapsL.leafletLayer({ url: "/map.pmtiles", flavor: dark ? "dark" : "light", lang: "en",
         attribution: "© OpenStreetMap contributors" }).addTo(m);
     } else m.getContainer().classList.add("blank");
@@ -686,11 +817,12 @@
   }
   async function loadReview() {
     try {
-      const r = await api("GET", "/api/review");
+      const [r, er] = await Promise.all([api("GET", "/api/review"), api("GET", "/api/edits").catch(() => ({ pending: [] }))]);
       $("#rv-sub").textContent = r.all_groups ? "As an admin you can check every group. Only approved students appear on the map."
         : r.groups.length ? `Your groups: ${r.groups.join(", ")}. Only approved students appear on the map.` : "You aren't the tutor of any group yet. An admin can add your groups under Staff accounts.";
+      renderEdits(er.pending || []);
       const ul = $("#rv-list"); ul.replaceChildren(); R.layer.clearLayers(); R.markers = {};
-      setReviewBadge(r.pending.length);
+      setReviewBadge(r.pending.length + (er.pending || []).length);
       if (!r.pending.length) ul.append(el("li", { class: "rv-empty" }, icon("circle-check"), el("p", null, "Nothing waiting. New Telegram registrations will appear here.")));
       for (const st of r.pending) {
         if (st.lat !== null && st.lat !== undefined) {
@@ -734,6 +866,35 @@
   }
   function setReviewBadge(n) {
     const b = $("#n-review-count"); b.textContent = n; show(b, n > 0);
+  }
+  async function refreshReviewBadge() {
+    try {
+      const [r, er] = await Promise.all([api("GET", "/api/review"), api("GET", "/api/edits").catch(() => ({ pending: [] }))]);
+      setReviewBadge((r.pending ? r.pending.length : 0) + (er.pending ? er.pending.length : 0));
+    } catch (_) {}
+  }
+  function renderEdits(edits) {
+    show($("#rv-edits-wrap"), edits.length > 0);
+    const ul = $("#rv-edits"); ul.replaceChildren();
+    for (const e of edits) {
+      const reason = el("input", { placeholder: "Reason sent to the student (optional)", maxlength: "300", class: "reason hidden" });
+      const decide = async (approve) => {
+        if (!approve && reason.classList.contains("hidden")) { show(reason); reason.focus(); return; }
+        try { await api("POST", `/api/edits/${e.id}`, { approve, reason: reason.value }); toast(approve ? "Approved" : "Returned to the student"); loadReview(); }
+        catch (err) { toast(err.message); loadReview(); }
+      };
+      ul.append(el("li", { class: "rv-card edit" },
+        el("div", { class: "top" }, el("span", { class: "edit-ico" }, icon("pencil")),
+          el("div", { class: "grow" }, el("b", null, e.full_name), el("div", { class: "fac" }, `${e.student_no} · ${e.group_name || "—"}`)),
+          el("small", { class: "muted" }, relTime(e.created_at || 0))),
+        el("div", { class: "edit-change" }, el("span", { class: "efield" }, e.label),
+          el("div", { class: "ab" }, el("span", { class: "was" }, e.old || "—"), icon("chevron-right"),
+            el("span", { class: "now" }, e.field === "location" ? "pin on the map" : e.new))),
+        reason,
+        el("div", { class: "row" },
+          el("button", { class: "btn primary sm", type: "button", onclick: () => decide(true) }, icon("check"), "Approve"),
+          el("button", { class: "btn sm", type: "button", onclick: () => decide(false) }, icon("x"), "Return to student"))));
+    }
   }
 
   // ------------------------------------------------------------ admin: faculties and campus
@@ -803,7 +964,7 @@
   function openTab(tab) {
     $$(".side button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
     $$(".tabpane").forEach((p) => show(p, p.id === "t-" + tab));
-    const load = ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit, settings: loadSettings })[tab];
+    const load = ({ overview: loadStats, students: loadStudents, users: loadUsers, audit: loadAudit, settings: loadSettings, orders: loadOrders })[tab];
     if (load) load();
   }
 
@@ -1086,14 +1247,14 @@
     show($("#v-login"), false); show($("#topbar"));
     $("#me-avatar").replaceWith(Object.assign(avatar(me.full_name || me.username, "", hueFor(me.username)), { id: "me-avatar" }));
     $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = me.role;
-    renderAccount(me);
     show($("#n-admin"), me.role === "admin");
     show($("#n-review"), me.can_review);
+    const isProfile = location.pathname === "/profile";
     const isAdmin = location.pathname === "/admin" && me.role === "admin";
     const isReview = location.pathname === "/review" && me.can_review;
-    $("#n-map").classList.toggle("on", !isAdmin && !isReview); $("#n-admin").classList.toggle("on", isAdmin); $("#n-review").classList.toggle("on", isReview);
-    if (me.can_review && !isReview) api("GET", "/api/review").then((r) => setReviewBadge(r.pending.length)).catch(() => {});
-    if (isAdmin) initAdmin(); else if (isReview) initReview(); else initNearby();
+    $("#n-map").classList.toggle("on", !isAdmin && !isReview && !isProfile); $("#n-admin").classList.toggle("on", isAdmin); $("#n-review").classList.toggle("on", isReview);
+    if (me.can_review && !isReview) refreshReviewBadge();
+    if (isProfile) initProfile(); else if (isAdmin) initAdmin(); else if (isReview) initReview(); else initNearby();
   }
   boot();
 })();

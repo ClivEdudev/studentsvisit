@@ -135,3 +135,26 @@ New registrations from the bot are **hidden from the map until a tutor approves 
   (90 days at most). Trusted devices are listed in the account menu (click your name) and can be removed there.
   Signing out on a device stops trusting it; an admin reset or disable signs out every device.
 
+
+### Students correcting their data
+
+Students can no longer delete their record from the bot. Instead they press **/start → "Ma'lumotni to'g'rilash"**,
+pick one field and send the corrected value. It becomes a request to the group's tutor, who approves or returns
+it (with a reason) — in Telegram or on the **To check** page, where correction requests appear above new registrations.
+Nothing changes until the tutor approves.
+
+### Bot panel for tutors and admins
+
+Tutors and admins can send **/panel** to the bot to see what's waiting (new registrations and correction requests),
+approve or return each one, and list their students. Managing students and groups stays on the website.
+
+### Profile page
+
+Click your name (top right) for your profile: interface settings (language, light/dark), your details, your visit
+orders, your groups, the students you've visited over a chosen period, your full student list, and your trusted devices.
+
+### Visit orders (dean / admins)
+
+**Admin → Visit orders**: give a tutor a number of students to visit by a date, optionally naming specific students
+from their groups. Tutors see each order and their progress on their profile page; admins see everyone's.
+Progress counts the distinct students a tutor has visited since the order was created.

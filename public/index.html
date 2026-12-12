@@ -11,6 +11,7 @@
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
 <link rel="stylesheet" href="/static/app.css">
+<script src="/static/theme.js"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -84,18 +85,11 @@
   </nav>
   <div class="me">
     <button class="lang-btn notranslate" id="b-lang" type="button"></button>
-    <button class="me-btn" id="b-account" type="button" aria-haspopup="true" aria-expanded="false">
+    <a class="me-btn" id="b-account" href="/profile" title="Profile">
       <span class="avatar" id="me-avatar"></span>
       <span class="me-text"><b id="me-name"></b><small id="me-role"></small></span>
-    </button>
+    </a>
     <button class="icon-btn" id="b-logout" title="Sign out" aria-label="Sign out"><svg><use href="/static/icons.svg#i-log-out"/></svg></button>
-    <div id="acct" class="acct hidden" role="dialog" aria-label="Your account">
-      <p class="acct-h">This device</p>
-      <div id="acct-this" class="acct-this"></div>
-      <p class="acct-h">Trusted devices</p>
-      <ul id="acct-devs" class="acct-devs"></ul>
-      <p class="fine">A trusted device stays signed in for up to 30 days. Signing out on a device stops trusting it.</p>
-    </div>
   </div>
 </header>
 
@@ -183,6 +177,8 @@
   <div class="rv-grid">
     <div><div id="rv-map" class="rv-map"></div></div>
     <div>
+      <div id="rv-edits-wrap" class="hidden"><h3>Correction requests</h3><ul id="rv-edits" class="rv-list"></ul></div>
+      <h3 id="rv-reg-h">New registrations</h3>
       <ul id="rv-list" class="rv-list"></ul>
       <h3>Checked in the last 2 weeks</h3>
       <ul id="rv-recent" class="feed"></ul>
@@ -198,6 +194,7 @@
     <button data-tab="import"><svg><use href="/static/icons.svg#i-file-spreadsheet"/></svg>Import</button>
     <button data-tab="users"><svg><use href="/static/icons.svg#i-key-round"/></svg>Staff accounts</button>
     <button data-tab="settings"><svg><use href="/static/icons.svg#i-building"/></svg>Faculties and campus</button>
+    <button data-tab="orders"><svg><use href="/static/icons.svg#i-clipboard-check"/></svg>Visit orders</button>
     <button data-tab="audit"><svg><use href="/static/icons.svg#i-scroll-text"/></svg>Activity log</button>
   </nav>
 
@@ -294,6 +291,28 @@
       <div class="row end"><button class="btn primary" id="b-settings">Save</button></div>
     </section>
 
+    <section id="t-orders" class="tabpane hidden">
+      <header class="page-head"><div><h1>Visit orders</h1><p class="muted">Give a tutor a number of students to visit by a date. They see their progress; you see everyone's.</p></div></header>
+      <div class="box">
+        <h3>New order</h3>
+        <div class="order-form">
+          <label class="field"><span>Tutor</span><select id="ord-tutor"></select></label>
+          <label class="field"><span>Students to visit</span><input id="ord-target" type="number" min="1" max="10000" value="10"></label>
+          <label class="field"><span>By date</span><input id="ord-deadline" type="date"></label>
+          <label class="field wide"><span>Note <small class="muted">(optional)</small></span><input id="ord-note" maxlength="300" placeholder="e.g. first-year students in your groups"></label>
+        </div>
+        <div id="ord-pick" class="ord-pick hidden">
+          <p class="muted">Optional: name specific students for this tutor (from their groups).</p>
+          <input id="ord-pick-q" placeholder="Search this tutor's students">
+          <ul id="ord-pick-list" class="pick-list"></ul>
+          <p class="fine" id="ord-pick-count"></p>
+        </div>
+        <div class="row"><button class="btn" type="button" id="ord-pick-toggle">Name specific students</button><button class="btn primary" type="button" id="b-order">Create order</button></div>
+      </div>
+      <h3 class="sec-h">Current orders</h3>
+      <ul id="ord-list" class="ord-list"></ul>
+    </section>
+
     <section id="t-audit" class="tabpane hidden">
       <header class="page-head"><div><h1>Activity log</h1><p class="muted">The latest 300 events. Staff positions are never recorded.</p></div>
         <button id="b-audit" class="btn"><svg><use href="/static/icons.svg#i-rotate-ccw"/></svg>Refresh</button></header>
@@ -335,6 +354,57 @@
     </footer>
   </form>
 </main>
+
+<!-- ============================================================ profile -->
+<main id="v-profile" class="profile hidden">
+  <header class="page-head"><div><h1 id="pf-name">Profile</h1><p class="muted" id="pf-role"></p></div></header>
+
+  <section class="box">
+    <h3>Interface</h3>
+    <div class="pf-settings">
+      <label class="field"><span>Language</span>
+        <select id="pf-lang" class="notranslate"><option value="uz">O'zbekcha</option><option value="en">English</option></select></label>
+      <label class="field"><span>Appearance</span>
+        <select id="pf-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+  </section>
+
+  <section class="box">
+    <h3>My details</h3>
+    <dl id="pf-details" class="pf-dl"></dl>
+  </section>
+
+  <section class="box" id="pf-orders-box">
+    <h3>My visit orders</h3>
+    <ul id="pf-orders" class="ord-list"></ul>
+  </section>
+
+  <section class="box">
+    <div class="row between"><h3>My groups</h3></div>
+    <ul id="pf-groups" class="pf-groups"></ul>
+  </section>
+
+  <section class="box">
+    <div class="pf-visits-head"><h3 id="pf-vh">Students I visited</h3>
+      <div class="seg sm" id="pf-period">
+        <button data-p="7">7 days</button><button data-p="30" class="on">30 days</button><button data-p="all">All</button></div></div>
+    <ul id="pf-visits" class="feed"></ul>
+  </section>
+
+  <section class="box">
+    <h3>My students</h3>
+    <input id="pf-stu-q" placeholder="Search by name, group or status">
+    <ul id="pf-students" class="pf-students"></ul>
+  </section>
+
+  <section class="box">
+    <h3>This device & trusted devices</h3>
+    <div id="pf-this" class="acct-this"></div>
+    <ul id="pf-devs" class="acct-devs"></ul>
+    <p class="fine">A trusted device stays signed in for up to 30 days. Signing out on a device stops trusting it.</p>
+  </section>
+</main>
+
 
 <script src="/static/vendor/simplewebauthn-browser.min.js"></script>
 <script src="/static/vendor/leaflet.js"></script>
