@@ -80,8 +80,17 @@
     return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase();
   }
   // Each faculty gets its own colour (never the green/orange used for visited / to visit).
-  const FAC_HUES = ["#0f766e", "#7a4fd6", "#a16207", "#be123c", "#334155", "#9d174d", "#0e7490", "#b45309", "#5b4636", "#6d28d9"];
-  const facColor = (f) => f ? FAC_HUES[[...String(f).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % FAC_HUES.length] : "#64748b";
+  // Colours are handed out by the faculty's place in the sorted set of faculties we've seen,
+  // so two different faculties never share a colour (a plain hash collided — e.g. Energy and IT).
+  const FAC_HUES = ["#0f766e", "#be123c", "#2563eb", "#c026d3", "#b45309", "#0891b2", "#7c3aed", "#475569", "#9333ea", "#92400e", "#0e7490", "#be185d"];
+  const FAC_MAP = new Map();
+  function facReg(names) {
+    let added = false;
+    for (const n of names || []) { const k = String(n || "").trim().toLowerCase(); if (k && !FAC_MAP.has(k)) { FAC_MAP.set(k, null); added = true; } }
+    if (added) [...FAC_MAP.keys()].sort((a, b) => a.localeCompare(b)).forEach((k, i) => FAC_MAP.set(k, FAC_HUES[i % FAC_HUES.length]));
+  }
+  const facHash = (k) => FAC_HUES[[...k].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % FAC_HUES.length];
+  const facColor = (f) => { if (!f) return "#64748b"; const k = String(f).trim().toLowerCase(); return FAC_MAP.get(k) || facHash(k); };
   const cleanName = (n) => String(n || "").replace(/\s*\(demo\)\s*/i, "").trim();
   function facDot(f) { const i = el("i"); i.style.background = facColor(f); return i; }
   const HUES = ["#1f5c46", "#7a4fd6", "#0f766e", "#9d174d", "#a16207", "#5b4636", "#be123c", "#0e7490"];
@@ -268,6 +277,7 @@
     } catch (e) { toast(e.message); }
   }
   function renderPfStudents() {
+    facReg((PF.students || []).map((s) => s.faculty));
     const q = $("#pf-stu-q").value.trim().toLowerCase();
     const ul = $("#pf-students"); ul.replaceChildren();
     const list = PF.students.filter((s) => !q || [s.full_name, s.group_name, s.student_no, s.faculty, s.field].some((x) => (x || "").toLowerCase().includes(q)));
@@ -432,6 +442,7 @@
       locHelp(null);
       const r = await api("GET", "/api/all-students");
       N.showAll = true; N.started = true; N.userMoved = true;
+      facReg(r.students.map((s) => s.faculty));
       N.list = r.students.map((s) => {
         if (N.pos && !N.pos.approx) { const [d, b] = distBearing(N.pos.lat, N.pos.lon, s.lat, s.lon); s.distance = Math.round(d); s.bearing = Math.round(b); }
         return s;
@@ -672,6 +683,7 @@
       const p = N.pos;
       const r = await api("GET", `/api/nearby?lat=${p.lat.toFixed(6)}&lon=${p.lon.toFixed(6)}&r=${N.radius}`);
       N.lastFetch = { lat: p.lat, lon: p.lon };
+      facReg(r.students.map((s) => s.faculty));
       N.list = r.students;
       if (p.approx) { N.lastFetch = { lat: p.lat, lon: p.lon }; N.list = r.students; drawMarkers(); renderList(); return; }
       setStatus(p.manual ? "Around the chosen point" : p.acc > 150 ? `Approximate · within ${fmtDist(p.acc)} (sharpening…)` : `Live · accurate to ${Math.round(p.acc)} m`, !p.manual);
@@ -726,7 +738,7 @@
     if (!facs.length) { show(box, false); return; }
     const ring = (c) => { const r = el("span", { class: "ring" }); r.style.borderColor = c; return r; };
     box.replaceChildren(el("h4", null, icon("school"), "Faculties nearby"),
-      ...facs.map((f) => el("div", null, facDot(f), `${f || "Not set"} · ${counts[f]}`)),
+      ...facs.map((f) => el("div", null, facDot(f), f ? el("span", { class: "notranslate" }, f) : "Not set", ` · ${counts[f]}`)),
       el("div", { class: "st" }, el("span", { class: "row" }, ring("var(--todo)"), "To visit"), el("span", { class: "row" }, ring("var(--done)"), "Visited")));
     show(box);
   }
@@ -1055,6 +1067,7 @@
   async function loadSettings() {
     try {
       const r = await api("GET", "/api/admin/settings");
+      facReg(r.faculties.map((f) => f.name));
       $("#set-fac").value = r.faculties.map((f) => f.fields.length ? `${f.name}: ${f.fields.join("; ")}` : f.name).join("\n");
       S.campuses = r.campuses.map((c) => ({ ...c }));
       if (!S.map) {
@@ -1098,7 +1111,7 @@
   const A = { map: null, pin: null, editing: null, timer: null };
   const ACTIONS = {
     login: "Signed in", login_failed: "Failed sign-in", nearby: "Searched nearby",
-    view_student: "Opened student", visit: "Logged a visit", import: "Imported file", export: "Exported students",
+    view_student: "Opened student", view_all: "Viewed all students", visit: "Logged a visit", import: "Imported file", export: "Exported students",
     student_added: "Added student", student_updated: "Edited student", student_deleted: "Deleted student",
     user_created: "Created account", user_reset: "Reset account", user_disable: "Disabled account",
     user_enable: "Enabled account", user_link: "Made a setup link", setup: "First admin set up",
@@ -1173,6 +1186,7 @@
       const r = await api("GET", "/api/admin/students?q=" + encodeURIComponent($("#s-q").value));
       $("#s-count").textContent = `${r.total} students · ${r.no_location} without a location`;
       A.facs = r.students.map((x) => x.faculty).filter(Boolean);
+      facReg(A.facs);
       const tb = $("#s-rows"); tb.replaceChildren();
       if (!r.students.length) tb.append(el("tr", null, el("td", { colspan: "5", class: "empty" }, "No students found")));
       for (const s of r.students) {
@@ -1182,8 +1196,8 @@
               s.source === "telegram" ? el("span", { class: "tg-chip" + (s.status === "approved" ? "" : " new") },
                 s.status === "pending" ? "Telegram · waiting for tutor" : s.status === "rejected" ? "Telegram · returned" : "Telegram") : null),
               el("small", null, s.student_no)))),
-          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty || "—"),
-            [s.field, s.group_name].filter(Boolean).length ? el("small", { class: "fac-sub" }, [s.field, s.group_name].filter(Boolean).join(" · ")) : null),
+          el("td", null, el("div", { class: "fac-chip" }, facDot(s.faculty), s.faculty ? el("span", { class: "notranslate" }, s.faculty) : "—"),
+            [s.field, s.group_name].filter(Boolean).length ? el("small", { class: "fac-sub notranslate" }, [s.field, s.group_name].filter(Boolean).join(" · ")) : null),
           el("td", { class: "muted" }, s.address || "—"),
           el("td", null, s.lat === null ? el("span", { class: "warn-text" }, icon("map-pin"), "Missing") : el("span", { class: "ok-text" }, icon("check"), "Placed")),
           el("td", { class: "td-actions" }, el("div", { class: "row end" },
