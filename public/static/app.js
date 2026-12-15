@@ -101,7 +101,7 @@
     return a;
   }
 
-  let ME = null, HAS_MAP = false;
+  let ME = null, HAS_MAP = false, MAP_DIAG = "";
 
   // ------------------------------------------------------------ Telegram Mini App sign-in
   const UA = navigator.userAgent;
@@ -305,12 +305,28 @@
     const m = L.map(id, Object.assign({ zoomControl: false, attributionControl: true }, opts || {})).setView(CENTRE, zoom || 14);
     m.attributionControl.setPrefix(false);
     if (HAS_MAP && window.protomapsL) {
-      const forced = document.documentElement.getAttribute("data-theme");
-      const dark = forced ? forced === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-      protomapsL.leafletLayer({ url: "/map.pmtiles", flavor: dark ? "dark" : "light", lang: "en",
-        attribution: "© OpenStreetMap contributors" }).addTo(m);
+      try {
+        const forced = document.documentElement.getAttribute("data-theme");
+        const dark = forced ? forced === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        protomapsL.leafletLayer({ url: "/map.pmtiles", flavor: dark ? "dark" : "light", lang: "en",
+          attribution: "© OpenStreetMap contributors" }).addTo(m);
+      } catch (e) { MAP_DIAG = "map render error: " + (e && e.message || e); m.getContainer().classList.add("blank"); }
     } else m.getContainer().classList.add("blank");
     return m;
+  }
+  // Show the "no street map" notice, and — when something went wrong — say what, so a
+  // blank map can be diagnosed instead of guessed at.
+  function showNomap() {
+    const n = $("#nomap");
+    if (!n) return;
+    const broken = !HAS_MAP || !!MAP_DIAG;
+    show(n, broken);
+    const why = n.querySelector(".nomap-why");
+    if (why) why.remove();
+    if (broken && MAP_DIAG) {
+      const s = el("small", { class: "nomap-why notranslate" }, MAP_DIAG);
+      n.appendChild(s);
+    }
   }
   // A student's pin is a small profile card: initials in their faculty colour, a ring that is
   // green once visited and orange before, their name and faculty. Zoomed out, only the avatar shows.
@@ -335,7 +351,6 @@
 
   function initNearby() {
     show($("#v-map"));
-    show($("#nomap"), !HAS_MAP);
     if (!N.map) {
       N.map = newMap("map", 14);
       L.control.zoom({ position: "topright" }).addTo(N.map);
@@ -349,6 +364,7 @@
       N.map.getContainer().addEventListener("dblclick", userMoved);
       $$(".leaflet-control-zoom a").forEach((a) => a.addEventListener("click", userMoved));
     }
+    showNomap();
     setTimeout(() => N.map.invalidateSize(), 50);
     show($("#b-locate"), !DESKTOP);
     document.body.classList.toggle("desktop", DESKTOP);
@@ -1396,11 +1412,18 @@
     let me;
     try { me = await api("GET", "/api/me"); } catch (_) { tgLogin(); return; }
     ME = me;
-    try { HAS_MAP = (await fetch("/map.pmtiles", { method: "HEAD", credentials: "same-origin" })).ok; } catch (_) {}
+    try {
+      const r = await fetch("/map.pmtiles", { method: "HEAD", credentials: "same-origin" });
+      HAS_MAP = r.ok;
+      if (!r.ok) MAP_DIAG = "map file HTTP " + r.status;
+    } catch (e) { MAP_DIAG = "map file unreachable: " + (e && e.message || e); }
     // The map file is served with Range support, so protomaps can read it directly.
     // The service worker is only a caching optimization — don't require it (it fails
     // in Telegram's in-app webview on iOS, which would otherwise hide the map).
-    if (HAS_MAP) { HAS_MAP = !!window.protomapsL; mapHelperReady().catch(() => {}); }
+    if (HAS_MAP) {
+      if (!window.protomapsL) { HAS_MAP = false; MAP_DIAG = "map renderer not loaded"; }
+      mapHelperReady().catch(() => {});
+    }
     $$(".app-name").forEach((e) => (e.textContent = me.app_name));
     document.title = me.app_name;
     TGB.ready(); TGB.expand();

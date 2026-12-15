@@ -18,3 +18,18 @@
 
 /sw.js
   Cache-Control: no-cache
+
+/static/app.js
+  Cache-Control: no-cache
+
+/static/i18n.js
+  Cache-Control: no-cache
+
+/static/app.css
+  Cache-Control: no-cache
+
+/static/theme.js
+  Cache-Control: no-cache
+
+/static/tg.js
+  Cache-Control: no-cache

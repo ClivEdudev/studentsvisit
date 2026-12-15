@@ -646,3 +646,6 @@ textarea{resize:vertical}
 #v-photo-input{display:none}
 #home-recent .grow>b{display:block;line-height:1.35}
 #home-recent .grow>small{display:block;color:var(--text-3)}
+
+/* Diagnostic line under the "no street map" notice */
+.nomap .nomap-why{display:block;margin-top:4px;font-size:11px;opacity:.7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
