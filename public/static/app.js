@@ -58,8 +58,8 @@
     const r = await fetch(path, opt);
     let data = null;
     try { data = await r.json(); } catch (_) {}
-    if (r.status === 401 && !path.startsWith("/api/login") && path !== "/api/me") { location.href = "/"; throw new Error("Signed out"); }
-    if (!r.ok) throw new Error((data && data.error) || "Something went wrong. Try again.");
+    if (r.status === 401 && path !== "/api/me" && !path.startsWith("/api/tg/")) { location.href = "/"; throw new Error("Signed out"); }
+    if (!r.ok) { const err = new Error((data && data.error) || "Something went wrong. Try again."); err.status = r.status; err.data = data; throw err; }
     return data;
   }
 
@@ -103,133 +103,54 @@
 
   let ME = null, HAS_MAP = false;
 
-  // ------------------------------------------------------------ browser checks
-  // Links opened from Telegram, Instagram, Facebook and similar apps often load inside the app's
-  // own mini-browser, which usually can't use passkeys or location. Spot that and offer to open
-  // the page in the phone's real browser instead.
+  // ------------------------------------------------------------ Telegram Mini App sign-in
   const UA = navigator.userAgent;
-  const IN_APP = /Telegram|Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|Snapchat|TikTok|; wv\)/i.test(UA);
   const ANDROID = /Android/i.test(UA), IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
-  function browserNotice(where) {
-    const box = $(where);
-    if (!box) return;
-    const passkeysOk = !!(window.PublicKeyCredential);
-    if (!IN_APP && passkeysOk) { show(box, false); return; }
-    const url = location.href;
-    const copy = el("button", { class: "btn sm", type: "button", onclick: async () => {
-      try { await navigator.clipboard.writeText(url); toast("Link copied. Paste it into Chrome or Safari."); }
-      catch (_) { prompt("Copy this link and open it in Chrome or Safari:", url); } } }, icon("copy"), "Copy link");
-    const kids = [el("b", null, IN_APP ? "Open this page in your browser" : "This browser is too old for passkeys")];
-    if (IN_APP) {
-      kids.push(el("p", null, IOS ? "You're inside another app's mini-browser. Tap the ⋯ or share button and choose Open in Safari."
-        : "You're inside another app's mini-browser, which can't use fingerprint sign-in or location. Open it in Chrome."));
-      const row = el("div", { class: "row" });
-      if (ANDROID) row.append(el("a", { class: "btn sm primary", href: `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end` }, icon("external-link"), "Open in Chrome"));
-      row.append(copy); kids.push(row);
-    } else {
-      kids.push(el("p", null, "Update this browser, or open the page in an up-to-date Chrome, Safari, Edge, Firefox or Samsung Internet."), copy);
-    }
-    box.replaceChildren(...kids); show(box);
-  }
+  const TGB = window.TG || { inTelegram: false, initData: "", user: null, colorScheme: null,
+    ready() {}, expand() {}, setHeaderColor() {}, setBackgroundColor() {}, haptic() {}, notification() {} };
 
-  // ------------------------------------------------------------ passkey sign-in + setup
-  const WA = window.SimpleWebAuthnBrowser;
   function showAuth(which) {
-    $$("#topbar, #v-map, #v-admin, #v-review, #v-profile").forEach((e) => show(e, false));
-    show($("#v-login")); browserNotice("#auth-notice");
-    ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
+    $$("#topbar, #tabbar, #v-map, #v-admin, #v-review, #v-profile, #v-home").forEach((e) => e && show(e, false));
+    show($("#v-login"));
+    ["#f-signing", "#f-opentg", "#f-notreg"].forEach((f) => show($(f), f === which));
   }
-  function passkeyError(e, mode) {
-    if (e && e.name === "NotAllowedError") return mode === "setup"
-      ? "The passkey wasn\u2019t created \u2014 it was cancelled or declined. Try again and choose your phone\u2019s built-in option (Face ID or fingerprint)."
-      : "No passkey was used. If yours is on another device, pick \u201cUse a phone or tablet\u201d when your browser asks. See the tips below.";
-    if (e && e.name === "InvalidStateError") return mode === "setup"
-      ? "This device already has a passkey for this account. You can sign in now."
-      : "This device already has a passkey for this account. Just sign in.";
-    return (e && e.message) || "Something went wrong. Try again.";
-  }
-  function loginHelp(force) {
-    const box = $("#login-help");
-    if (!force && !box.classList.contains("hidden")) { show(box, false); return; }
-    box.replaceChildren(
-      el("div", { class: "lh-item" }, el("b", null, "Your passkey is on your phone?"),
-        el("p", null, "When your browser asks, choose \u201cUse a phone or tablet\u201d and scan the code with that phone. Make sure Bluetooth is on.")),
-      el("div", { class: "lh-item" }, el("b", null, "New computer or phone?"),
-        el("p", null, "Ask your admin for a one-time setup link, open it on this device, and create a passkey here.")),
-      el("div", { class: "lh-item" }, el("b", null, "Admin locked out of every device?"),
-        el("p", null, "In Cloudflare, add a Secret named SV_SETUP_KEY, redeploy, then open /setup/ followed by that key on this device to make a new passkey. Remove the secret afterwards.")));
-    show(box);
-  }
-  function supportsPasskeys() { return !!(WA && WA.browserSupportsWebAuthn && WA.browserSupportsWebAuthn()); }
 
-  $("#b-passkey").addEventListener("click", async () => {
-    const btn = $("#b-passkey"); $("#e-login").textContent = "";
-    if (!supportsPasskeys()) { browserNotice("#auth-notice"); $("#e-login").textContent = "This browser can't use passkeys. Open the page in Chrome, Safari, Edge, Firefox or Samsung Internet."; return; }
-    btn.disabled = true;
+  async function botLink() {
+    try { const r = await api("GET", "/api/tg/bot"); if (r.username) return "https://t.me/" + r.username + "?startapp"; } catch (_) {}
+    return null;
+  }
+
+  // Sign in with the signed data Telegram handed the Mini App. Runs whenever there is no live session.
+  async function tgLogin() {
+    if (!TGB.initData) {                                  // opened in a normal browser, not Telegram
+      showAuth("#f-opentg");
+      const link = await botLink(), a = $("#b-opentg");
+      if (link) a.href = link; else { a.removeAttribute("href"); $("#e-login").textContent = "Ask your admin for the bot link."; }
+      return;
+    }
+    showAuth("#f-signing");
     try {
-      const opts = await api("POST", "/api/login/options", {});
-      const response = await WA.startAuthentication({ optionsJSON: opts });
-      await api("POST", "/api/login/verify", { response, trust: $("#trust-login").checked });
+      await api("POST", "/api/tg/login", { initData: TGB.initData });
+      TGB.notification("success");
       boot();
-    } catch (e) { $("#e-login").textContent = passkeyError(e); loginHelp(true); }
-    finally { btn.disabled = false; }
-  });
-
-  let SETUP_TOKEN = null;
-  async function showSetup(token) {
-    SETUP_TOKEN = token;
-    showAuth("#f-setup");
-    try {
-      const r = await api("GET", `/api/setup/${encodeURIComponent(token)}`);
-      $("#setup-title").textContent = r.first ? "Set up the first admin" : r.recovery ? "Recover the admin account" : r.existing ? "Add a passkey on this device" : "Create your passkey";
-      $("#setup-sub").textContent = r.recovery
-        ? `For ${r.full_name || r.username} (${r.username}). This replaces the old passkeys. Remove SV_SETUP_KEY in Netlify afterwards.`
-        : `For ${r.full_name || r.username} (${r.username}). This link works once.`;
     } catch (e) {
-      $("#setup-title").textContent = "This link has been used";
-      $("#setup-sub").textContent = e.message;
-      show($("#b-setup"), false); show($("#setup-device").closest(".field"), false); show($(".steps"), false);
+      const d = e.data || {};
+      if (d.not_registered) {
+        showAuth("#f-notreg");
+        $("#my-tgid").textContent = d.tg_id || (TGB.user && TGB.user.id) || "—";
+      } else {
+        showAuth("#f-opentg");
+        const link = await botLink(); if (link) $("#b-opentg").href = link;
+        $("#e-login").textContent = d.error || e.message || "Couldn't sign you in.";
+      }
     }
   }
-  $("#b-trouble").addEventListener("click", () => loginHelp());
-  $("#b-setup").addEventListener("click", async () => {
-    const btn = $("#b-setup"); $("#e-setup").textContent = "";
-    if (!supportsPasskeys()) { browserNotice("#auth-notice"); $("#e-setup").textContent = "This browser can't use passkeys. Open the link in Chrome, Safari, Edge, Firefox or Samsung Internet."; return; }
-    btn.disabled = true;
-    try {
-      const t = encodeURIComponent(SETUP_TOKEN);
-      const opts = await api("POST", `/api/setup/${t}/options`, {});
-      const response = await WA.startRegistration({ optionsJSON: opts });
-      await api("POST", `/api/setup/${t}/verify`, { response, device: $("#setup-device").value.trim(), trust: $("#trust-setup").checked });
-      history.replaceState(null, "", "/");
-      toast("Passkey created"); boot();
-    } catch (e) {
-      $("#e-setup").textContent = passkeyError(e, "setup");
-      const hint = $("#setup-hint"); const isChrome = /CriOS/.test(navigator.userAgent);
-      if (IOS) { hint.textContent = isChrome ? "On iPhone, open this link in Safari and save the passkey with Face ID — Chrome/Google passkeys often fail here." : "Tap again and choose \u201ciCloud Keychain\u201d (Face ID), not another provider."; show(hint); }
-      else show(hint, false);
-    }
-    finally { btn.disabled = false; }
-  });
 
-  // ------------------------------------------------------------ account menu: trusted devices
-  // ------------------------------------------------------------ profile page
-  function renderDevices(me) {
-    const box = $("#pf-this");
-    box.replaceChildren(...[me.trusted
-      ? el("div", { class: "state" }, icon("shield-check"), "Trusted: you stay signed in here.")
-      : el("div", { class: "state" }, icon("clock"), "Not trusted: you're signed out after 30 minutes without use."),
-      me.trusted ? null : el("button", { class: "btn sm primary", type: "button", onclick: async () => {
-        try { await api("POST", "/api/me/trust", {}); toast("This device is now trusted"); refreshDevices(); } catch (e) { toast(e.message); } } }, icon("shield-check"), "Keep me signed in on this device")].filter(Boolean));
-    const ul = $("#pf-devs"); ul.replaceChildren();
-    if (!me.devices.length) ul.append(el("li", { class: "muted" }, "None"));
-    for (const d of me.devices.slice().sort((a, b) => b.seen - a.seen))
-      ul.append(el("li", null, icon("smartphone"),
-        el("div", { class: "grow" }, el("b", null, d.name), d.current ? el("span", { class: "you" }, "This device") : null, el("small", null, "Last used ", relTime(d.seen))),
-        el("button", { class: "btn sm", type: "button", onclick: async () => {
-          try { await api("POST", `/api/me/devices/${d.id}/remove`, {}); toast("Device removed"); refreshDevices(); } catch (e) { toast(e.message); } } }, "Remove")));
-  }
-  async function refreshDevices() { try { renderDevices(await api("GET", "/api/me")); } catch (_) {} }
+  const copyIdBtn = $("#b-copy-id");
+  if (copyIdBtn) copyIdBtn.addEventListener("click", async () => {
+    const id = $("#my-tgid").textContent;
+    try { await navigator.clipboard.writeText(id); toast("ID copied"); } catch (_) { prompt("Your Telegram ID:", id); }
+  });
 
   const PF = { students: [], period: "30" };
   function initProfile() {
@@ -248,11 +169,9 @@
     });
     const dl = $("#pf-details");
     dl.replaceChildren(
-      el("dt", null, "Full name"), el("dd", null, ME.full_name || "—"),
-      el("dt", null, "Username"), el("dd", null, ME.username),
+      el("dt", null, "Full name"), el("dd", { class: "notranslate" }, ME.full_name || "—"),
       el("dt", null, "Role"), el("dd", null, ME.role === "admin" ? "Administrator" : "Staff"),
-      el("dt", null, "Telegram"), el("dd", null, ME.tg_linked ? el("span", { class: "ok-text" }, icon("send"), "Linked") : el("span", { class: "muted" }, "Not linked")));
-    renderDevices(ME);
+      el("dt", null, "Telegram ID"), el("dd", null, el("code", { class: "notranslate" }, String(ME.tg_id || "—"))));
     $$("#pf-period button").forEach((b) => b.addEventListener("click", () => {
       $$("#pf-period button").forEach((x) => x.classList.toggle("on", x === b)); PF.period = b.dataset.p; loadProfile();
     }));
@@ -271,8 +190,11 @@
       $("#pf-vh").textContent = `Students I visited · ${r.distinct_visited}`;
       if (!r.visits.length) v.append(el("li", { class: "muted" }, "No visits in this period."));
       for (const x of r.visits) v.append(el("li", null, el("span", { class: "dot ok" }),
-        el("span", null, el("b", null, x.full_name), x.group_name ? ` · ${x.group_name}` : "", x.note ? el("small", { class: "vnote" }, x.note) : null),
-        el("span", { class: "when" }, relTime(x.at))));
+        el("span", { class: "grow" }, el("b", { class: "notranslate" }, x.full_name), x.group_name ? ` · ${x.group_name}` : "",
+          x.note ? el("small", { class: "vnote" }, x.note) : null),
+        el("span", { class: "vmeta" }, x.rating ? starRow(x.rating) : null,
+          x.photos ? el("span", { class: "phcount" }, icon("image"), String(x.photos)) : null,
+          el("span", { class: "when" }, relTime(x.at)))));
       renderPfStudents();
     } catch (e) { toast(e.message); }
   }
@@ -412,7 +334,7 @@
               radius: 1000, watch: null, pick: false, busy: false, current: null, list: [], filter: "all", q: "" };
 
   function initNearby() {
-    show($("#v-map")); if (IN_APP) browserNotice("#map-notice");
+    show($("#v-map"));
     show($("#nomap"), !HAS_MAP);
     if (!N.map) {
       N.map = newMap("map", 14);
@@ -469,15 +391,13 @@
       const allBtn = el("button", { class: "btn block", type: "button", onclick: () => showAllStudents() }, icon("users"), "Show all students on the map");
       if (DESKTOP) {
         box.replaceChildren(el("b", null, "See the students"),
-          el("p", null, "On a computer, show every student at once, or share your phone's location to see who's around you. Nothing about you is saved."),
-          Object.assign(allBtn, { className: "btn primary block" }),
-          el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone's location"));
+          el("p", null, "On a computer, show every student at once, or open the app on your phone to see who's around you. Nothing about you is saved."),
+          Object.assign(allBtn, { className: "btn primary block" }));
       } else {
         box.replaceChildren(el("b", null, "Find where you are"),
           el("p", null, "Tap the button and allow location when your phone asks. It's only used to list the students around you and is never saved."),
           el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"),
-          allBtn,
-          el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone's location instead"));
+          allBtn);
       }
       show(box); return;
     }
@@ -499,7 +419,7 @@
       kind === "insecure" ? null : el("ol", null, steps.map((t) => el("li", null, t))),
       el("div", { class: "row" },
         el("button", { class: "btn sm primary", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Try again"),
-        el("button", { class: "btn sm", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone"),
+        el("button", { class: "btn sm", type: "button", onclick: () => showAllStudents() }, icon("users"), "Show all"),
         el("button", { class: "btn sm", type: "button", onclick: () => $("#b-pick").click() }, icon("crosshair"), "Choose on map")),
       N.lastErr ? el("small", { class: "why" }, "Browser said: " + N.lastErr) : null);
     show(box);
@@ -566,14 +486,13 @@
   function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; clearTimeout(N.locTimer); }
 
   $("#b-locate").addEventListener("click", () => {
-    if (PH.token && N.pos && N.pos.source === "phone") { N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15)); return; }
-    stopPhoneShare(); N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
+    N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
     stopWatch(); startWatch();
     if (N.pos && !N.pos.manual && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15));
   });
   $("#b-all").addEventListener("click", () => showAllStudents());
   $("#b-pick").addEventListener("click", () => {
-    stopPhoneShare(); N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
+    N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
     stopWatch(); locHelp(null); show($("#pickhint")); setStatus("Choose a point on the map");
     $("#v-map").classList.remove("full");
   });
@@ -829,9 +748,16 @@
       $("#d-copy").onclick = async () => {
         try { await navigator.clipboard.writeText(d.address); toast("Address copied"); } catch (_) { toast("Couldn't copy on this device"); }
       };
+      const latest = d.visits[0] && d.visits[0].rating ? d.visits[0].rating : 0;
+      $("#d-stars").replaceChildren(latest ? starRow(latest) : el("span", { class: "muted fine" }, done ? "Not rated" : ""));
+      resetVisitForm();
       const ol = $("#d-visits"); ol.replaceChildren();
       if (!d.visits.length) ol.append(el("li", { class: "none" }, el("small", null, "Nobody has visited yet")));
-      for (const v of d.visits) ol.append(el("li", null, el("b", null, v.full_name || v.username), el("small", null, fmtTime(v.at)), v.note ? el("p", null, v.note) : null));
+      for (const v of d.visits) ol.append(el("li", null,
+        el("div", { class: "tl-head" }, el("b", { class: "notranslate" }, v.full_name || v.username), el("small", null, fmtTime(v.at)), v.rating ? starRow(v.rating) : null),
+        v.note ? el("p", null, v.note) : null,
+        v.photos && v.photos.length ? el("div", { class: "thumbs" }, v.photos.map((k) =>
+          el("button", { class: "thumb", type: "button", onclick: () => openPhoto("/api/photos/" + k) }, el("img", { src: "/api/photos/" + k, alt: "Visit photo", loading: "lazy" })))) : null));
       show($("#p-list"), false); show($("#p-detail"));
       $("#p-detail").scrollTop = 0;
       if (mobile()) $("#v-map").classList.add("full");
@@ -842,13 +768,88 @@
   $("#b-close").addEventListener("click", () => {
     N.current = null; layoutPins(); show($("#p-detail"), false); show($("#p-list")); renderList();
   });
+  // ---- visit form: living-conditions rating + proof photos
+  const VISIT = { rating: 0, photos: [], busy: 0 };
+  const RATE_WORDS = ["", "Needs urgent help", "Difficult", "Modest", "Comfortable", "Very good"];
+
+  function renderStarPicker() {
+    const box = $("#v-stars"); box.replaceChildren();
+    for (let i = 1; i <= 5; i++) {
+      const b = el("button", { type: "button", class: "star" + (i <= VISIT.rating ? " on" : ""), role: "radio",
+        "aria-checked": i === VISIT.rating ? "true" : "false", "aria-label": i + " of 5", onclick: () => {
+          VISIT.rating = VISIT.rating === i ? 0 : i;   // tap the same star again to clear
+          renderStarPicker(); TGB.haptic("light");
+        } }, icon("star"));
+      box.append(b);
+    }
+    $("#v-rate-hint").textContent = RATE_WORDS[VISIT.rating] || "Tap to rate";
+  }
+  function resetVisitForm() {
+    VISIT.rating = 0; VISIT.photos = []; VISIT.busy = 0;
+    const f = $("#f-visit"); if (f) f.reset();
+    renderStarPicker();
+    $("#v-photos").replaceChildren();
+    const inp = $("#v-photo-input"); if (inp) inp.value = "";
+  }
+
+  function compressImage(file, maxDim = 1600, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);          // re-encoding drops EXIF/GPS metadata
+        c.toBlob((b) => b ? resolve(b) : reject(new Error("Couldn't process that image")), "image/jpeg", quality);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image")); };
+      img.src = url;
+    });
+  }
+
+  async function addPhotos(files) {
+    const room = 8 - VISIT.photos.length;
+    const list = [...files].slice(0, Math.max(0, room));
+    if (files.length > room) toast("Up to 8 photos per visit");
+    for (const file of list) {
+      if (!/^image\//.test(file.type)) continue;
+      const card = el("div", { class: "thumb up" }, el("span", { class: "spin" }));
+      $("#v-photos").append(card); VISIT.busy++;
+      try {
+        const blob = await compressImage(file);
+        const r = await api("POST", "/api/photos", blob, true);
+        VISIT.photos.push(r.key);
+        const localUrl = URL.createObjectURL(blob);
+        card.classList.remove("up");
+        card.replaceChildren(
+          el("img", { src: localUrl, alt: "Visit photo" }),
+          el("button", { type: "button", class: "rm", "aria-label": "Remove photo", onclick: () => {
+            VISIT.photos = VISIT.photos.filter((k) => k !== r.key); card.remove();
+          } }, icon("x")));
+      } catch (e) { card.remove(); toast(e.message || "Upload failed"); }
+      finally { VISIT.busy--; }
+    }
+  }
+
+  $("#v-photo-input").addEventListener("change", (ev) => { addPhotos(ev.target.files); ev.target.value = ""; });
+
+  // simple full-screen photo viewer
+  function openPhoto(url) {
+    const ov = el("div", { class: "lightbox", onclick: () => ov.remove() },
+      el("img", { src: url, alt: "Visit photo" }),
+      el("button", { class: "lb-close", type: "button", "aria-label": "Close" }, icon("x")));
+    document.body.append(ov);
+  }
+
   $("#f-visit").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (!N.current) return;
+    if (VISIT.busy) { toast("Hold on — photos still uploading"); return; }
     try {
-      await api("POST", `/api/students/${N.current.id}/visit`, { note: ev.target.note.value });
-      ev.target.reset(); toast("Visit saved");
-      N.current.last_visit = Date.now() / 1000;
+      await api("POST", `/api/students/${N.current.id}/visit`, { note: ev.target.note.value, rating: VISIT.rating, photos: VISIT.photos });
+      toast("Visit saved"); TGB.notification("success");
+      N.current.last_visit = Date.now() / 1000; N.current.rating = VISIT.rating;
       await openStudent(N.current); fetchNearby(true);
     } catch (e) { toast(e.message); }
   });
@@ -856,99 +857,8 @@
   // ------------------------------------------------------------ location from your phone
   // For computers (no GPS) or browsers that can't locate: show a QR code, open it on the phone,
   // and the phone's GPS position appears here, updating as you move.
-  const PH = { token: null, timer: null, last: 0 };
-  async function startPhoneShare() {
-    stopPhoneShare(true); stopWatch(); locHelp(null);
-    const box = $("#phonebox");
-    try {
-      const r = await api("POST", "/api/share-start", {});
-      PH.token = r.token;
-      if (!window.qrcode) await loadScript("/static/vendor/qrcode-generator.js");
-      const q = window.qrcode(0, "M"); q.addData(r.link); q.make();
-      r.qr = q.createDataURL(5, 2);
-      const linkInput = el("input", { value: r.link, readonly: "readonly", class: "linkbox" });
-      box.replaceChildren(el("b", null, "Use your phone's location"),
-        el("div", { class: "qrrow" }, el("img", { src: r.qr, alt: "QR code to open on your phone" }),
-          el("ol", null, el("li", null, "Scan this with your phone's camera."), el("li", null, "Press Start sending my location and allow location."), el("li", null, "Your position appears here and follows you."))),
-        el("p", { class: "fine" }, "No camera? Send yourself this link:"), linkInput,
-        el("p", { class: "live", id: "ph-status" }, el("span", { class: "pulse" }), "Waiting for your phone…"),
-        el("div", { class: "row" }, el("button", { class: "btn sm", type: "button", onclick: () => stopPhoneShare() }, icon("x"), "Stop")));
-      show(box); if (mobile()) $("#v-map").classList.add("full");
-      PH.timer = setInterval(pollPhone, 3000);
-    } catch (e) { toast(e.message); }
-  }
-  async function pollPhone() {
-    if (!PH.token) return;
-    try {
-      const r = await api("GET", `/api/share-poll/${PH.token}`);
-      if (r.expired) { stopPhoneShare(); toast("Phone sharing ended"); return; }
-      if (r.pos && r.pos.at !== PH.last) {
-        PH.last = r.pos.at;
-        const st = $("#ph-status");
-        if (st) st.replaceChildren(el("span", { class: "pulse live" }), `Live from your phone · accurate to ${Math.round(r.pos.acc || 0)} m`);
-        N.pick = false; N.pos = N.pos && N.pos.source === "phone" ? N.pos : null;
-        setPos(r.pos.lat, r.pos.lon, r.pos.acc || 20, false);
-        N.pos.source = "phone";
-        setStatus(`Live from your phone · accurate to ${Math.round(r.pos.acc || 0)} m`, true);
-      }
-    } catch (_) {}
-  }
-  function stopPhoneShare(silent) {
-    if (PH.timer) clearInterval(PH.timer);
-    if (PH.token && !silent) api("POST", `/api/share-stop/${PH.token}`, {}).catch(() => {});
-    PH.token = null; PH.timer = null; PH.last = 0;
-    show($("#phonebox"), false);
-  }
-  $("#b-phone").addEventListener("click", () => startPhoneShare());
-
-  // The phone's side: a page opened from the QR code. No sign-in; the code itself allows only
-  // sending this person's position, for 2 hours.
-  const SH = { token: null, watch: null, lastSent: 0, pending: null };
-  async function showShare(token) {
-    SH.token = token;
-    showAuth("#f-share");
-    try {
-      const r = await api("GET", `/api/share/${encodeURIComponent(token)}`);
-      $("#share-sub").textContent = `Your position will appear on ${r.name ? r.name + "'s" : "your"} computer, on the student map.`;
-    } catch (e) {
-      $("#share-sub").textContent = e.message; show($("#b-share"), false);
-    }
-  }
-  function sendShare(p) {
-    SH.pending = p;
-    const nowMs = Date.now();
-    if (nowMs - SH.lastSent < 3000) return;
-    SH.lastSent = nowMs;
-    const q = SH.pending; SH.pending = null;
-    api("POST", `/api/share/${encodeURIComponent(SH.token)}`, { lat: q.coords.latitude, lon: q.coords.longitude, acc: q.coords.accuracy })
-      .then(() => {
-        const st = $("#share-state");
-        st.replaceChildren(el("b", null, "Sending"), `Accurate to ${Math.round(q.coords.accuracy)} m · updated ${new Date().toLocaleTimeString(LOCALE)}`);
-        show(st);
-      })
-      .catch((e) => { $("#e-share").textContent = e.message; if (/expired/.test(e.message)) stopShare(); });
-  }
-  function stopShare() {
-    if (SH.watch !== null) navigator.geolocation.clearWatch(SH.watch);
-    SH.watch = null; show($("#b-share")); show($("#b-share-stop"), false);
-    const st = $("#share-state"); st.replaceChildren(el("b", null, "Stopped"), "Your computer no longer gets your position."); show(st);
-  }
-  $("#b-share").addEventListener("click", () => {
-    $("#e-share").textContent = "";
-    if (!("geolocation" in navigator)) { $("#e-share").textContent = "This browser can't share location. Open the link in Chrome or Safari."; return; }
-    show($("#b-share"), false); show($("#b-share-stop"));
-    const st = $("#share-state"); st.replaceChildren(el("b", null, "Finding you…"), "Allow location if your phone asks."); show(st);
-    navigator.geolocation.getCurrentPosition(sendShare, () => {}, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
-    SH.watch = navigator.geolocation.watchPosition(sendShare, (err) => {
-      if (err.code === 1) {
-        $("#e-share").textContent = IOS ? "Location is blocked. Settings → Privacy & Security → Location Services → Safari Websites → While Using, then try again."
-          : "Location is blocked. Tap the icon left of the address → Permissions → Location → Allow, then try again.";
-        stopShare();
-      }
-    }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 3000 });
-    if (!SH.flush) SH.flush = setInterval(() => { if (SH.pending && SH.watch !== null) sendShare(SH.pending); }, 3500);
-  });
-  $("#b-share-stop").addEventListener("click", stopShare);
+  // (The old phone-to-computer location sharing was removed: on a phone the Mini App has GPS directly,
+  // and on a computer "Show all students" lists everyone without a location.)
 
   // ------------------------------------------------------------ to check (tutors)
   const R = { map: null, layer: null, markers: {}, sel: null };
@@ -1310,20 +1220,12 @@
     } catch (e) { out.replaceChildren(el("span", { class: "err" }, e.message || "Couldn't read that file. Use .xlsx or .csv.")); show(out); }
   });
 
-  function showLink(who, link, note) {
-    const box = $("#u-msg"), input = el("input", { value: link, readonly: "readonly", class: "linkbox" });
-    box.replaceChildren(el("b", null, `Setup link for ${who}`),
-      el("div", { class: "row" }, input, el("button", { class: "btn primary", type: "button", onclick: async () => {
-        try { await navigator.clipboard.writeText(link); toast("Link copied"); } catch (_) { input.select(); } } }, icon("copy"), "Copy")),
-      el("p", { class: "muted" }, note || "Send it to them privately. They open it on their phone and confirm with fingerprint or face. It works once and won't be shown again."));
-    show(box); box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }
   $("#f-user").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target;
     try {
-      const r = await api("POST", "/api/admin/users", { username: f.username.value, full_name: f.full_name.value, role: f.role.value, groups: f.groups.value });
-      showLink(f.full_name.value.trim() || f.username.value.trim(), r.link); f.reset(); loadUsers();
+      await api("POST", "/api/admin/users", { full_name: f.full_name.value, tg_id: f.tg_id.value, role: f.role.value, groups: f.groups.value });
+      f.reset(); toast("Staff added"); loadUsers();
     } catch (e) { toast(e.message); }
   });
   async function loadUsers() {
@@ -1334,23 +1236,30 @@
         const act = (action, label, ic, confirmText) => {
           const b = el("button", { class: "btn sm", onclick: async () => {
             if (confirmText && b.dataset.c !== "1") { b.dataset.c = "1"; b.lastChild.textContent = confirmText; setTimeout(() => { b.dataset.c = ""; b.lastChild.textContent = label; }, 4000); return; }
-            try {
-              const x = await api("POST", `/api/admin/users/${u.id}/${action}`);
-              if (x.link) showLink(who, x.link, action === "reset" ? "Their old passkeys were removed and they were signed out. Send this new link privately." : "Send it privately. Opening it on another phone or computer adds a passkey for that device. It works once.");
-              else toast("Done");
-              loadUsers();
-            } catch (e) { toast(e.message); } } }, icon(ic), label);
+            try { await api("POST", `/api/admin/users/${u.id}/${action}`); toast("Done"); loadUsers(); }
+            catch (e) { toast(e.message); } } }, icon(ic), label);
           return b;
         };
         const status = !u.active ? el("span", { class: "warn-text" }, icon("ban"), "Disabled")
-          : !u.passkeys.length ? el("span", { class: "muted" }, "Waiting for setup")
-          : el("span", { class: "ok-text" }, icon("shield-check"), "Active");
-        const keys = u.passkeys.length
-          ? el("div", { class: "keys" }, u.passkeys.map((k) => el("div", null, `${k.name} · ${k.last_used ? "used " + relTime(k.last_used) : "not used yet"}`)))
-          : el("span", { class: "muted" }, u.setup_pending ? "Link sent" : "None");
+          : u.last_login ? el("span", { class: "ok-text" }, icon("shield-check"), "Active")
+          : el("span", { class: "muted" }, "Not signed in yet");
+        // Telegram ID cell, with inline edit
+        const tgcell = el("td");
+        const showTg = () => tgcell.replaceChildren(
+          el("div", { class: "keys" }, el("code", { class: "notranslate" }, String(u.tg_id || "—")),
+            u.tg_username ? el("small", { class: "muted notranslate" }, "@" + u.tg_username) : null),
+          el("button", { class: "btn sm quiet", type: "button", onclick: editTg }, icon("pencil"), "Edit"));
+        const editTg = () => {
+          const inp = el("input", { value: u.tg_id || "", placeholder: "123456789", inputmode: "numeric" });
+          const save = async () => { try { await api("POST", `/api/admin/users/${u.id}/tgid`, { tg_id: inp.value }); u.tg_id = inp.value.replace(/[^0-9]/g, ""); toast("Saved"); loadUsers(); } catch (e) { toast(e.message); } };
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") showTg(); });
+          tgcell.replaceChildren(el("div", { class: "groups-edit" }, inp, el("button", { class: "btn sm primary", type: "button", onclick: save }, "Save")));
+          inp.focus();
+        };
+        showTg();
+        // groups cell, with inline edit
         const gcell = el("td");
         const showGroups = () => gcell.replaceChildren(el("div", { class: "keys" }, u.groups.length ? u.groups.join(", ") : el("span", { class: "muted" }, "—")),
-          u.tg_linked ? el("small", { class: "ok-text" }, icon("send"), "Telegram linked") : null,
           el("button", { class: "btn sm quiet", type: "button", onclick: editGroups }, icon("pencil"), "Edit"));
         const editGroups = () => {
           const inp = el("input", { value: u.groups.join(", "), placeholder: "TL-21, TL-22" });
@@ -1360,13 +1269,13 @@
           inp.focus();
         };
         showGroups();
+        const roleCell = el("td", null, el("button", { class: "chip linkish", type: "button", title: "Toggle role",
+          onclick: async () => { try { await api("POST", `/api/admin/users/${u.id}/role`, { role: u.role === "admin" ? "staff" : "admin" }); loadUsers(); } catch (e) { toast(e.message); } } }, u.role));
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(who, "", hueFor(u.username)),
-            el("div", null, el("b", null, who), el("small", null, u.username)))),
-          el("td", null, el("span", { class: "chip" }, u.role)), gcell, el("td", null, keys), el("td", null, status),
+            el("div", null, el("b", { class: "notranslate" }, who), u.last_login ? el("small", null, "Last in " + relTime(u.last_login)) : null))),
+          roleCell, gcell, tgcell, el("td", null, status),
           el("td", { class: "td-actions" }, el("div", { class: "row end" },
-            act("link", "Add device", "plus"),
-            act("reset", "Reset", "rotate-ccw", "Click again to reset"),
             u.active ? act("disable", "Disable", "ban", "Click again to disable") : act("enable", "Enable", "check")))));
       }
     } catch (e) { toast(e.message); }
@@ -1399,29 +1308,115 @@
   }
 
   // ------------------------------------------------------------ start
+  // ------------------------------------------------------------ home dashboard
+  function greeting() {
+    const h = new Date().getHours();
+    return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  }
+  function statCard(ic, tone, value, label) {
+    return el("div", { class: "hcard" }, el("span", { class: "ic " + tone }, icon(ic)), el("b", null, String(value)), el("small", null, label));
+  }
+  async function initHome() {
+    show($("#v-home"));
+    $("#home-greet").replaceChildren(greeting(), el("span", { class: "notranslate" }, ", " + (ME.full_name || ME.username)));
+    const mine = $("#home-mine"); mine.replaceChildren(el("div", { class: "hcard skel" }), el("div", { class: "hcard skel" }));
+    try {
+      const r = await api("GET", "/api/me/profile?period=30");
+      const assigned = r.students.length, visited = r.distinct_visited;
+      mine.replaceChildren(
+        statCard("circle-check", "green", visited, ME.role === "admin" ? "Students you visited" : "Of your students, visited"),
+        statCard("map-pin", "blue", r.visit_count, "Visits in 30 days"),
+        statCard("users", "violet", assigned, "Your students"));
+      const pct = assigned ? Math.round((visited / assigned) * 100) : 0;
+      $("#home-bar").style.width = pct + "%";
+      $("#home-progress").textContent = assigned ? `${visited} of ${assigned} visited · ${pct}%` : "No students assigned to your groups yet.";
+      show($("#home-progress-box"), assigned > 0);
+      const rec = $("#home-recent"); rec.replaceChildren();
+      if (!r.visits.length) rec.append(el("li", { class: "muted" }, "No visits yet. Open the map and go say hello."));
+      for (const v of r.visits.slice(0, 8)) rec.append(visitFeedRow(v));
+    } catch (_) { mine.replaceChildren(el("p", { class: "muted" }, "Couldn't load your stats.")); }
+
+    if (ME.role === "admin") {
+      show($("#home-admin"));
+      try {
+        const s = await api("GET", "/api/admin/stats");
+        const board = $("#home-tutors"); board.replaceChildren();
+        if (!s.tutors || !s.tutors.length) board.append(el("li", { class: "muted" }, "No tutors with groups yet."));
+        const top = (s.tutors || []).slice(0, 12);
+        for (const t of top) {
+          const pct = t.assigned ? Math.round((t.visited / t.assigned) * 100) : 0;
+          board.append(el("li", null,
+            avatar(t.name, "", hueFor(t.name)),
+            el("div", { class: "grow" },
+              el("b", { class: "notranslate" }, t.name),
+              el("small", null, t.groups.length ? t.groups.join(", ") : "No groups"),
+              el("div", { class: "mini-bar" }, el("i", { style: `width:${pct}%` }))),
+            el("div", { class: "tally" }, el("b", null, String(t.visited)), el("small", null, t.assigned ? "of " + t.assigned : "visited"))));
+        }
+      } catch (_) {}
+    } else show($("#home-admin"), false);
+  }
+
+  function visitFeedRow(v) {
+    return el("li", null, icon("circle-check"),
+      el("div", { class: "grow" },
+        el("b", { class: "notranslate" }, v.full_name || "—"),
+        el("small", null, [v.group_name, relTime(v.at)].filter(Boolean).join(" · ")),
+        v.note ? el("small", { class: "note" }, v.note) : null),
+      el("div", { class: "vmeta" },
+        v.rating ? starRow(v.rating) : null,
+        v.photos ? el("span", { class: "phcount" }, icon("image"), String(v.photos)) : null));
+  }
+
+  // a small read-only star row (1–5)
+  function starRow(n) {
+    const w = el("span", { class: "stars sm", title: n + "/5" });
+    for (let i = 1; i <= 5; i++) w.append(el("span", { class: "star" + (i <= n ? " on" : "") }, icon("star")));
+    return w;
+  }
+
+  // ------------------------------------------------------------ navigation + boot
+  function applyTgTheme() {
+    try { if (!localStorage.getItem("sv_theme") && TGB.colorScheme) document.documentElement.setAttribute("data-theme", TGB.colorScheme); } catch (_) {}
+  }
+  function setNav(view) {
+    document.body.dataset.view = view;
+    const top = { home: "#n-home", map: "#n-map", review: "#n-review", admin: "#n-admin" };
+    $$("#topbar .seg a").forEach((a) => a.classList.remove("on"));
+    if (top[view] && $(top[view])) $(top[view]).classList.add("on");
+    show($("#tabbar"));
+    show($("#t-review"), ME && ME.can_review);
+    const tab = { home: "#t-home", map: "#t-map", review: "#t-review", profile: "#t-profile" };
+    $$("#tabbar a").forEach((a) => a.classList.remove("on"));
+    if (tab[view] && $(tab[view])) $(tab[view]).classList.add("on");
+  }
+
   async function boot() {
-    const sm = location.pathname.match(/^\/setup\/([\w-]+)$/);
-    if (sm) { showSetup(sm[1]); return; }
-    const shm = location.pathname.match(/^\/share\/([\w-]+)$/);
-    if (shm) { showShare(shm[1]); return; }
+    applyTgTheme();
     let me;
-    try { me = await api("GET", "/api/me"); } catch (_) { showAuth("#f-login"); return; }
+    try { me = await api("GET", "/api/me"); } catch (_) { tgLogin(); return; }
     ME = me;
     try { HAS_MAP = (await fetch("/map.pmtiles", { method: "HEAD", credentials: "same-origin" })).ok; } catch (_) {}
     if (HAS_MAP) HAS_MAP = await mapHelperReady();
     $$(".app-name").forEach((e) => (e.textContent = me.app_name));
     document.title = me.app_name;
+    TGB.ready(); TGB.expand();
     show($("#v-login"), false); show($("#topbar"));
     $("#me-avatar").replaceWith(Object.assign(avatar(me.full_name || me.username, "", hueFor(me.username)), { id: "me-avatar" }));
     $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = me.role;
     show($("#n-admin"), me.role === "admin");
     show($("#n-review"), me.can_review);
-    const isProfile = location.pathname === "/profile";
-    const isAdmin = location.pathname === "/admin" && me.role === "admin";
-    const isReview = location.pathname === "/review" && me.can_review;
-    $("#n-map").classList.toggle("on", !isAdmin && !isReview && !isProfile); $("#n-admin").classList.toggle("on", isAdmin); $("#n-review").classList.toggle("on", isReview);
-    if (me.can_review && !isReview) refreshReviewBadge();
-    if (isProfile) initProfile(); else if (isAdmin) initAdmin(); else if (isReview) initReview(); else initNearby();
+    const path = location.pathname;
+    const view = path === "/map" ? "map" : path === "/profile" ? "profile"
+      : (path === "/admin" && me.role === "admin") ? "admin"
+      : (path === "/review" && me.can_review) ? "review" : "home";
+    setNav(view);
+    if (me.can_review && view !== "review") refreshReviewBadge();
+    if (view === "profile") initProfile();
+    else if (view === "admin") initAdmin();
+    else if (view === "review") initReview();
+    else if (view === "map") initNearby();
+    else initHome();
   }
   boot();
 })();

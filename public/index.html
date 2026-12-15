@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/theme.js"></script>
+<script src="/static/tg.js"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -25,7 +26,7 @@
       <h1>Know which students live <em>near you</em>, and go say hello.</h1>
       <img class="hero-art" src="/static/hero-map.svg" alt="Illustrated neighbourhood map with the institute, students' homes and a dotted walking route" width="560" height="440">
       <ul class="hero-points">
-        <li><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Sign in with your fingerprint or face. No passwords</li>
+        <li><svg><use href="/static/icons.svg#i-send"/></svg>Open it right inside Telegram. No passwords</li>
         <li><svg><use href="/static/icons.svg#i-users"/></svg>Only staff the admin adds can get in</li>
         <li><svg><use href="/static/icons.svg#i-scroll-text"/></svg>Student records are encrypted, and every view is logged</li>
       </ul>
@@ -36,42 +37,30 @@
   <section class="auth-side">
     <button class="lang-btn notranslate" id="b-lang-auth" type="button"></button>
     <div id="auth-notice" class="notice hidden" role="alert"></div>
-    <div id="f-login" class="auth-form">
-      <div class="step-icon"><svg><use href="/static/icons.svg#i-fingerprint"/></svg></div>
-      <h2>Sign in</h2>
-      <p class="muted">Sign in with the passkey on this device. Your phone will ask for your fingerprint, face or screen lock.</p>
-      <label class="trust"><input type="checkbox" id="trust-login"><span><b>Keep me signed in on this device</b><small>Only on your own phone or computer. You stay signed in for up to 30 days, until you sign out.</small></span></label>
+
+    <div id="f-signing" class="auth-form">
+      <div class="step-icon"><svg><use href="/static/icons.svg#i-send"/></svg></div>
+      <h2>Signing you in…</h2>
+      <p class="muted">One moment while Telegram confirms who you are.</p>
+      <div class="spinner" aria-hidden="true"></div>
+    </div>
+
+    <div id="f-opentg" class="auth-form hidden">
+      <div class="step-icon"><svg><use href="/static/icons.svg#i-send"/></svg></div>
+      <h2>Open in Telegram</h2>
+      <p class="muted">This app opens inside Telegram. Tap below to open it in the bot — your Telegram account is your sign-in.</p>
+      <a class="btn primary block big" id="b-opentg" href="#" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#i-send"/></svg>Open in Telegram</a>
       <p class="err" id="e-login"></p>
-      <button class="btn primary block big" id="b-passkey" type="button"><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Sign in with passkey</button>
-      <button class="linklike" id="b-trouble" type="button">Trouble signing in?</button>
-      <div id="login-help" class="lochelp hidden"></div>
     </div>
 
-    <div id="f-share" class="auth-form hidden">
-      <div class="step-icon"><svg><use href="/static/icons.svg#i-smartphone"/></svg></div>
-      <h2>Send your location</h2>
-      <p class="muted" id="share-sub">Your phone's GPS will show your position on your computer.</p>
-      <div id="share-state" class="share-state hidden"></div>
-      <p class="err" id="e-share"></p>
-      <button class="btn primary block big" id="b-share" type="button"><svg><use href="/static/icons.svg#i-locate-fixed"/></svg>Start sending my location</button>
-      <button class="btn block hidden" id="b-share-stop" type="button">Stop</button>
-      <p class="fine center">Keep this page open while you walk. Only your position is sent, to your own account.</p>
+    <div id="f-notreg" class="auth-form hidden">
+      <div class="step-icon"><svg><use href="/static/icons.svg#i-user-plus"/></svg></div>
+      <h2>Almost there</h2>
+      <p class="muted">You're not on the staff list yet. Send this Telegram ID to your admin and they'll add you:</p>
+      <div class="id-box"><code id="my-tgid" class="notranslate"></code><button class="btn sm" id="b-copy-id" type="button"><svg><use href="/static/icons.svg#i-house"/></svg>Copy</button></div>
+      <p class="fine">Once they've added you, reopen the app from the bot.</p>
     </div>
 
-    <div id="f-setup" class="auth-form hidden">
-      <div class="step-icon"><svg><use href="/static/icons.svg#i-key-round"/></svg></div>
-      <h2 id="setup-title">Create your passkey</h2>
-      <p class="muted" id="setup-sub"></p>
-      <ol class="steps">
-        <li>Press the button below.</li>
-        <li>Confirm with your fingerprint, face or screen lock.</li>
-        <li>That's it. Next time, you sign in the same way.</li>
-      </ol>
-      <label class="field"><span>Name this device <small class="muted">(optional)</small></span><input id="setup-device" maxlength="60" placeholder="My phone"></label>
-      <label class="trust"><input type="checkbox" id="trust-setup" checked><span><b>Keep me signed in on this device</b><small>Only on your own phone or computer. You stay signed in for up to 30 days, until you sign out.</small></span></label>
-      <p class="err" id="e-setup"></p><p class="fine hint hidden" id="setup-hint"></p>
-      <button class="btn primary block big" id="b-setup" type="button"><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Create passkey</button>
-    </div>
     <p class="auth-legal">Authorized institute staff only. Access is monitored.</p>
   </section>
 </main>
@@ -80,9 +69,10 @@
 <header id="topbar" class="topbar hidden">
   <a class="logo" href="/"><span class="logo-mark"><svg><use href="/static/icons.svg#i-map-pinned"/></svg></span><span class="app-name">Student visits</span></a>
   <nav class="seg" aria-label="Sections">
-    <a href="/" id="n-map"><svg><use href="/static/icons.svg#i-map"/></svg><span>Nearby</span></a>
+    <a href="/" id="n-home"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Home</span></a>
+    <a href="/map" id="n-map"><svg><use href="/static/icons.svg#i-map"/></svg><span>Nearby</span></a>
     <a href="/review" id="n-review" class="hidden"><svg><use href="/static/icons.svg#i-clipboard-check"/></svg><span>To check</span><b id="n-review-count" class="navbadge hidden"></b></a>
-    <a href="/admin" id="n-admin" class="hidden"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Admin</span></a>
+    <a href="/admin" id="n-admin" class="hidden"><svg><use href="/static/icons.svg#i-building"/></svg><span>Admin</span></a>
   </nav>
   <div class="me">
     <button class="lang-btn notranslate" id="b-lang" type="button"></button>
@@ -94,6 +84,32 @@
   </div>
 </header>
 
+<!-- ============================================================ home -->
+<main id="v-home" class="home hidden">
+  <header class="home-head">
+    <div><p class="home-hi" id="home-greet">Welcome</p><h1 id="home-title">Your visits</h1></div>
+    <a class="btn primary" href="/map"><svg><use href="/static/icons.svg#i-map"/></svg>Open the map</a>
+  </header>
+
+  <div class="home-cards" id="home-mine"></div>
+
+  <section class="box" id="home-progress-box">
+    <h3 id="home-progress-h">My progress</h3>
+    <div class="bar green"><i id="home-bar"></i></div>
+    <p class="muted" id="home-progress"></p>
+  </section>
+
+  <section class="box hidden" id="home-admin">
+    <div class="row between"><h3>By tutor</h3><a class="linklike" href="/admin">Admin →</a></div>
+    <ul id="home-tutors" class="tutor-board"></ul>
+  </section>
+
+  <section class="box">
+    <div class="row between"><h3 id="home-recent-h">My recent visits</h3></div>
+    <ul id="home-recent" class="feed"></ul>
+  </section>
+</main>
+
 <!-- ============================================================ nearby -->
 <main id="v-map" class="mapview hidden">
   <div id="map" class="map" aria-label="Map"></div>
@@ -101,7 +117,6 @@
 
   <div class="fabs">
     <button id="b-all" class="fab" title="Show all students" aria-label="Show all students"><svg><use href="/static/icons.svg#i-users"/></svg></button>
-    <button id="b-phone" class="fab" title="Use my phone's location" aria-label="Use my phone's location"><svg><use href="/static/icons.svg#i-smartphone"/></svg></button>
     <button id="b-pick" class="fab" title="Choose a point on the map" aria-label="Choose a point on the map"><svg><use href="/static/icons.svg#i-crosshair"/></svg></button>
     <button id="b-locate" class="fab on" title="Follow my location" aria-label="Follow my location"><svg><use href="/static/icons.svg#i-locate-fixed"/></svg></button>
   </div>
@@ -144,6 +159,7 @@
           <h2 id="d-name"></h2>
           <p class="d-fac notranslate" id="d-fac"></p>
           <p class="d-sub"><span class="chip" id="d-group"></span><span id="d-no" class="muted"></span></p>
+          <div class="d-stars" id="d-stars"></div>
         </div>
       </div>
       <div class="d-direction" id="d-direction">
@@ -162,7 +178,17 @@
         <div><dt>Notes</dt><dd id="d-notes"></dd></div>
       </dl>
       <form id="f-visit" class="visit">
+        <div class="rate">
+          <span class="rate-label">Living conditions</span>
+          <div class="stars pick" id="v-stars" role="radiogroup" aria-label="Living conditions, 1 to 5 stars"></div>
+          <span class="rate-hint" id="v-rate-hint"></span>
+        </div>
         <textarea name="note" rows="2" placeholder="How did the visit go? (optional)" maxlength="1000"></textarea>
+        <div class="photos-add">
+          <div id="v-photos" class="thumbs"></div>
+          <label class="btn ghost" id="v-addphoto"><svg><use href="/static/icons.svg#i-camera"/></svg>Add photo
+            <input type="file" id="v-photo-input" accept="image/*" capture="environment" multiple hidden></label>
+        </div>
         <button class="btn primary block" type="submit"><svg><use href="/static/icons.svg#i-circle-check"/></svg>Mark as visited</button>
       </form>
       <h3>Visit history</h3>
@@ -263,17 +289,17 @@
     </section>
 
     <section id="t-users" class="tabpane hidden">
-      <header class="page-head"><div><h1>Staff accounts</h1><p class="muted">Only people listed here can sign in. Each person gets a one-time link to create a passkey on their phone.</p></div></header>
+      <header class="page-head"><div><h1>Staff accounts</h1><p class="muted">Only people listed here can sign in. Add someone by their Telegram ID — they get it by sending <b class="notranslate">/id</b> to the bot.</p></div></header>
       <form id="f-user" class="box inline-form">
-        <label class="field"><span>Username</span><input name="username" placeholder="a.karimov" required autocapitalize="none"></label>
-        <label class="field"><span>Full name</span><input name="full_name" placeholder="Aziz Karimov"></label>
+        <label class="field"><span>Full name</span><input name="full_name" placeholder="Aziz Karimov" required></label>
+        <label class="field"><span>Telegram ID</span><input name="tg_id" placeholder="123456789" inputmode="numeric" required autocapitalize="none"></label>
         <label class="field narrow"><span>Role</span><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></label>
         <label class="field"><span>Tutor of groups <small class="muted">(optional)</small></span><input name="groups" placeholder="TL-21, TL-22" autocapitalize="characters"></label>
-        <button class="btn primary" type="submit"><svg><use href="/static/icons.svg#i-user-plus"/></svg>Create</button>
+        <button class="btn primary" type="submit"><svg><use href="/static/icons.svg#i-user-plus"/></svg>Add staff</button>
       </form>
       <div id="u-msg" class="callout hidden"></div>
       <div class="tablewrap"><table class="grid"><thead><tr>
-        <th>Person</th><th>Role</th><th>Tutor of</th><th>Passkeys</th><th>Status</th><th></th>
+        <th>Person</th><th>Role</th><th>Tutor of</th><th>Telegram ID</th><th>Status</th><th></th>
       </tr></thead><tbody id="u-rows"></tbody></table></div>
     </section>
 
@@ -399,17 +425,17 @@
     <input id="pf-stu-q" placeholder="Search by name, group or status">
     <ul id="pf-students" class="pf-students"></ul>
   </section>
-
-  <section class="box">
-    <h3>This device & trusted devices</h3>
-    <div id="pf-this" class="acct-this"></div>
-    <ul id="pf-devs" class="acct-devs"></ul>
-    <p class="fine">A trusted device stays signed in for up to 30 days. Signing out on a device stops trusting it.</p>
-  </section>
 </main>
 
 
-<script src="/static/vendor/simplewebauthn-browser.min.js"></script>
+<!-- ============================================================ mobile tab bar -->
+<nav id="tabbar" class="tabbar hidden" aria-label="Sections">
+  <a href="/" id="t-home"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Home</span></a>
+  <a href="/map" id="t-map"><svg><use href="/static/icons.svg#i-map"/></svg><span>Map</span></a>
+  <a href="/review" id="t-review" class="hidden"><svg><use href="/static/icons.svg#i-clipboard-check"/></svg><span>Check</span><b id="t-review-count" class="navbadge hidden"></b></a>
+  <a href="/profile" id="t-profile"><svg><use href="/static/icons.svg#i-user"/></svg><span>Me</span></a>
+</nav>
+
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
 <script src="/static/i18n.js"></script>
