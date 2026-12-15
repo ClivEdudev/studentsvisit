@@ -18,6 +18,14 @@
   const show = (e, on = true) => e.classList.toggle("hidden", !on);
   const SVGNS = "http://www.w3.org/2000/svg";
   const mobile = () => matchMedia("(max-width:640px)").matches;
+  // A real laptop/desktop (no touch) — GPS there is unreliable, so we don't offer it.
+  const DESKTOP = !("ontouchstart" in window) && !(navigator.maxTouchPoints > 0) && !matchMedia("(pointer: coarse)").matches;
+  function distBearing(aLat, aLon, bLat, bLon) {
+    const R = 6371000, toR = Math.PI / 180;
+    const x = (bLon - aLon) * toR * Math.cos(((aLat + bLat) / 2) * toR) * R, y = (bLat - aLat) * toR * R;
+    let brg = Math.atan2(x, y) * 180 / Math.PI; if (brg < 0) brg += 360;
+    return [Math.hypot(x, y), brg];
+  }
 
   function icon(name) {
     const s = document.createElementNS(SVGNS, "svg"), u = document.createElementNS(SVGNS, "use");
@@ -353,29 +361,18 @@
   // A student's pin is a small profile card: initials in their faculty colour, a ring that is
   // green once visited and orange before, their name and faculty. Zoomed out, only the avatar shows.
   const SVG = "http://www.w3.org/2000/svg";
-  // A realistic teardrop map pin: faculty-coloured, white outline and ground shadow, with the
-  // student's initials in the head. Built as SVG nodes (not an HTML string) so the Content-Security-
-  // Policy, which forbids inline style attributes, is respected — colours ride on SVG attributes.
-  function pinSvg(fc, name) {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", "0 0 40 54"); svg.setAttribute("width", "40"); svg.setAttribute("height", "54");
-    svg.setAttribute("class", "pin-svg"); svg.setAttribute("aria-hidden", "true");
-    const mk = (t, a) => { const e = document.createElementNS(SVG, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-    svg.append(mk("ellipse", { cx: "20", cy: "51", rx: "5.5", ry: "2.2", fill: "rgba(13,17,23,.28)" }));          // ground shadow
-    svg.append(mk("path", { d: "M20 2.5C11 2.5 3.7 9.8 3.7 18.8c0 10.9 13.1 28.6 15.1 31.1a1.5 1.5 0 0 0 2.4 0C23.2 47.4 36.3 29.7 36.3 18.8 36.3 9.8 29 2.5 20 2.5Z", fill: fc, stroke: "#ffffff", "stroke-width": "2.5", "stroke-linejoin": "round" }));
-    svg.append(mk("circle", { cx: "20", cy: "18.8", r: "11", fill: "#ffffff" }));
-    const t = mk("text", { x: "20", y: "19.4", "text-anchor": "middle", "dominant-baseline": "middle", fill: fc, "font-size": "11", "font-weight": "700", "font-family": "Inter, sans-serif" });
-    t.textContent = initials(name); svg.append(t);
-    return svg;
-  }
-  function pinIcon(st, sel) {
+  const svgEl = (t, a) => { const e = document.createElementNS(SVG, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  // Student pins are name cards (built as DOM nodes, so colours ride on .style rather than inline
+  // style attributes, which the Content-Security-Policy forbids).
+  function pinIcon(st, sel, mini) {
     const fc = facColor(st.faculty), name = cleanName(st.full_name);
     const sub = [st.faculty, st.group_name].filter(Boolean).join(" · ") || "Faculty not set";
-    const wrap = el("div", { class: `mk${st.last_visit ? " done" : ""}${sel ? " sel" : ""}`, title: `${name} · ${sub}` });
-    wrap.append(pinSvg(fc, name));
-    if (st.last_visit) wrap.append(el("span", { class: "mk-badge" }, icon("check")));
-    if (sel) wrap.append(el("span", { class: "mk-label" }, name));
-    return L.divIcon({ className: "", iconSize: [40, 54], iconAnchor: [20, 52], html: wrap });
+    const av = el("span", { class: "sp-av" }, initials(name), el("span", { class: "sp-cap" }, icon("graduation-cap")));
+    av.style.background = fc;
+    const small = el("small", null, facDot(st.faculty), sub); small.style.color = fc;
+    const card = el("div", { class: `sp${st.last_visit ? " done" : ""}${sel ? " sel" : ""}${mini && !sel ? " mini" : ""}`, title: `${name} · ${sub}` },
+      av, el("span", { class: "sp-tx" }, el("b", null, name), small));
+    return L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: card });
   }
 
   // ------------------------------------------------------------ nearby view
@@ -399,10 +396,32 @@
       $$(".leaflet-control-zoom a").forEach((a) => a.addEventListener("click", userMoved));
     }
     setTimeout(() => N.map.invalidateSize(), 50);
-    if (!N.pick && N.watch === null && !N.started) firstLocate();
+    show($("#b-locate"), !DESKTOP);
+    document.body.classList.toggle("desktop", DESKTOP);
+    if (!N.pick && N.watch === null && !N.started && !N.showAll) { if (DESKTOP) locHelp("ask"); else firstLocate(); }
   }
 
   function setStatus(text, live) { $("#status").textContent = text; $("#loc-dot").classList.toggle("live", !!live); }
+
+  // Show every student on the map without sharing your location. If you have shared it, distances
+  // and directions are filled in too.
+  async function showAllStudents() {
+    try {
+      locHelp(null);
+      const r = await api("GET", "/api/all-students");
+      N.showAll = true; N.started = true; N.userMoved = true;
+      N.list = r.students.map((s) => {
+        if (N.pos && !N.pos.approx) { const [d, b] = distBearing(N.pos.lat, N.pos.lon, s.lat, s.lon); s.distance = Math.round(d); s.bearing = Math.round(b); }
+        return s;
+      });
+      N.list.sort((a, b) => N.pos ? (a.distance - b.distance) : ((a.group_name || "").localeCompare(b.group_name || "") || a.full_name.localeCompare(b.full_name)));
+      drawMarkers(); renderList(); drawLegend();
+      const pts = N.list.filter((s) => s.lat !== null).map((s) => [s.lat, s.lon]);
+      if (pts.length) N.map.fitBounds(pts, { padding: [60, 60], maxZoom: 15 });
+      $("#p-title").textContent = "All students"; $("#panel").classList.add("allmode");
+      setStatus(`${N.list.length} students`);
+    } catch (e) { toast(e.message); }
+  }
 
   // Finding the phone's position. Two steps, because high-accuracy GPS can take a long time
   // indoors (or never answer on a laptop): first a quick approximate fix from Wi-Fi/cell towers,
@@ -414,10 +433,19 @@
     if (!kind) { show(box, false); box.classList.remove("ask"); return; }
     if (kind === "ask") {
       box.classList.add("ask");
-      box.replaceChildren(el("b", null, "Find where you are"),
-        el("p", null, "Tap the button and allow location when your phone asks. It's only used to list the students around you and is never saved."),
-        el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"),
-        el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "On a computer? Use my phone's location"));
+      const allBtn = el("button", { class: "btn block", type: "button", onclick: () => showAllStudents() }, icon("users"), "Show all students on the map");
+      if (DESKTOP) {
+        box.replaceChildren(el("b", null, "See the students"),
+          el("p", null, "On a computer, show every student at once, or share your phone's location to see who's around you. Nothing about you is saved."),
+          Object.assign(allBtn, { className: "btn primary block" }),
+          el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone's location"));
+      } else {
+        box.replaceChildren(el("b", null, "Find where you are"),
+          el("p", null, "Tap the button and allow location when your phone asks. It's only used to list the students around you and is never saved."),
+          el("button", { class: "btn primary block", type: "button", onclick: () => { locHelp(null); stopWatch(); startWatch(); } }, icon("locate-fixed"), "Find me"),
+          allBtn,
+          el("button", { class: "btn block", type: "button", onclick: () => startPhoneShare() }, icon("smartphone"), "Use my phone's location instead"));
+      }
       show(box); return;
     }
     box.classList.remove("ask");
@@ -510,6 +538,7 @@
     stopWatch(); startWatch();
     if (N.pos && !N.pos.manual && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15));
   });
+  $("#b-all").addEventListener("click", () => showAllStudents());
   $("#b-pick").addEventListener("click", () => {
     stopPhoneShare(); N.pick = true; $("#b-pick").classList.add("on"); $("#b-locate").classList.remove("on");
     stopWatch(); locHelp(null); show($("#pickhint")); setStatus("Choose a point on the map");
@@ -528,6 +557,7 @@
   $("#handle").addEventListener("click", () => $("#v-map").classList.toggle("full"));
 
   function setPos(lat, lon, acc, manual, approx) {
+    if (N.showAll) { N.showAll = false; $("#panel").classList.remove("allmode"); $("#p-title").textContent = "Around you"; }
     const first = !N.pos || manual !== N.pos.manual || (N.pos.approx && !approx);
     N.pos = { lat, lon, acc, manual, approx: !!approx };
     drawMe();
@@ -541,11 +571,29 @@
     fetchNearby(!!manual);
   }
 
+  // The staff member's own marker: a person figure with a white ring, and a cone that shows which
+  // way the phone is facing (from the compass).
+  function meIcon() {
+    const wrap = el("div", { class: "me-fig" });
+    const cone = el("div", { class: "me-cone" });
+    const badge = el("div", { class: "me-badge" });
+    const svg = svgEl("svg", { viewBox: "0 0 24 24", width: "20", height: "20", "aria-hidden": "true" });
+    svg.append(svgEl("circle", { cx: "12", cy: "8.2", r: "4", fill: "#ffffff" }));
+    svg.append(svgEl("path", { d: "M3.8 20.5c0-4.5 3.7-7.3 8.2-7.3s8.2 2.8 8.2 7.3Z", fill: "#ffffff" }));
+    badge.append(svg); wrap.append(cone, badge);
+    return L.divIcon({ className: "", html: wrap, iconSize: [48, 48], iconAnchor: [24, 24] });
+  }
+  function drawMeHeading() {
+    const el2 = N.me && N.me.getElement && N.me.getElement();
+    const cone = el2 && el2.querySelector(".me-cone");
+    if (!cone) return;
+    if (N.heading != null) { cone.style.transform = `rotate(${N.heading}deg)`; cone.style.opacity = "1"; }
+    else cone.style.opacity = "0";
+  }
   function drawMe() {
     const ll = [N.pos.lat, N.pos.lon];
     if (!N.me) {
-      N.me = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="me-wrap"><div class="me-dot"></div></div>', iconSize: [22, 22] }),
-                             interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(N.map);
+      N.me = L.marker(ll, { icon: meIcon(), interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(N.map);
       N.acc = L.circle(ll, { radius: 1, stroke: false, fillColor: "#1f5c46", fillOpacity: 0.1, interactive: false }).addTo(N.map);
       N.ring = L.circle(ll, { radius: N.radius, color: "#1f5c46", weight: 1.5, opacity: .7, dashArray: "6 6", fillColor: "#1f5c46", fillOpacity: .04, interactive: false }).addTo(N.map);
     }
@@ -584,6 +632,7 @@
     const rot = N.heading != null ? (N.dirBearing - N.heading) : N.dirBearing;
     const a = $("#d-arrow"); if (a) a.style.transform = `rotate(${rot}deg)`;
     const c = $("#d-direction"); if (c) c.classList.toggle("live", N.heading != null);
+    drawMeHeading();
   }
 
   function moved(a, b) {
@@ -615,12 +664,21 @@
   // never pile up: nearest students (and the selected one) get cards first; any card that would
   // overlap one already placed becomes an avatar. Zooming in spreads them out and reveals more.
   function layoutPins() {
-    for (const st of N.list) {
-      const sel = !!(N.current && N.current.id === st.id);
-      if (st._sel !== sel) {
-        st._sel = sel;
+    const zoomedOut = miniZoom(), placed = [];
+    const hit = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const order = [...N.list].sort((a, b) => ((N.current && b.id === N.current.id) - (N.current && a.id === N.current.id)) || a.distance - b.distance);
+    for (const st of order) {
+      const pt = N.map.latLngToContainerPoint([st.lat, st.lon]);
+      const sel = N.current && N.current.id === st.id;
+      const text = Math.max(cleanName(st.full_name).length * 7, ([st.faculty, st.group_name].filter(Boolean).join(" · ") || "Faculty not set").length * 6);
+      const w = 56 + Math.min(170, text), card = { x1: pt.x - w / 2, x2: pt.x + w / 2, y1: pt.y - 56, y2: pt.y - 6 };
+      let mini = zoomedOut && !sel;
+      if (!mini && !sel && hit(card)) mini = true;
+      placed.push(mini ? { x1: pt.x - 17, x2: pt.x + 17, y1: pt.y - 46, y2: pt.y - 8 } : card);
+      if (st._mini !== mini || st._sel !== sel) {
+        st._mini = mini; st._sel = sel;
         const m = N.markers[st.id];
-        if (m) { m.setIcon(pinIcon(st, sel)); m.setZIndexOffset(sel ? 1000 : 100); }
+        if (m) { m.setIcon(pinIcon(st, sel, mini)); m.setZIndexOffset(sel ? 1000 : mini ? 0 : 100); }
       }
     }
     drawRoute();
@@ -629,8 +687,8 @@
     N.layer.clearLayers(); N.markers = {};
     for (const s of N.list) {
       const sel = N.current && N.current.id === s.id;
-      s._sel = sel;
-      const m = L.marker([s.lat, s.lon], { icon: pinIcon(s, sel), zIndexOffset: sel ? 1000 : 100, keyboard: false }).addTo(N.layer);
+      s._mini = undefined;
+      const m = L.marker([s.lat, s.lon], { icon: pinIcon(s, sel, true), zIndexOffset: sel ? 1000 : 0, keyboard: false }).addTo(N.layer);
       m.on("click", () => openStudent(s));
       N.markers[s.id] = m;
     }
@@ -647,7 +705,7 @@
     const ring = (c) => { const r = el("span", { class: "ring" }); r.style.borderColor = c; return r; };
     box.replaceChildren(el("h4", null, icon("school"), "Faculties nearby"),
       ...facs.map((f) => el("div", null, facDot(f), `${f || "Not set"} · ${counts[f]}`)),
-      el("div", { class: "st" }, el("span", { class: "row" }, el("span", { class: "lg-pin" }), "To visit"), el("span", { class: "row" }, el("span", { class: "lg-done" }, icon("check")), "Visited")));
+      el("div", { class: "st" }, el("span", { class: "row" }, ring("var(--todo)"), "To visit"), el("span", { class: "row" }, ring("var(--done)"), "Visited")));
     show(box);
   }
 
@@ -662,22 +720,52 @@
       return;
     }
     rows.forEach((s, i) => {
-      const arrow = icon("navigation-2"); arrow.style.transform = `rotate(${s.bearing}deg)`;
+      const hasDist = s.distance !== null && s.distance !== undefined;
+      let distCell;
+      if (hasDist) {
+        const arrow = icon("navigation-2"); arrow.style.transform = `rotate(${s.bearing}deg)`;
+        distCell = el("div", { class: "dist" }, el("b", null, fmtDist(s.distance)), el("span", { class: "dir" }, arrow, dirName(s.bearing)));
+      } else {
+        distCell = el("div", { class: "dist" }, el("span", { class: "chev" }, icon("chevron-right")));
+      }
       const li = el("li", { tabindex: "0", class: N.current && N.current.id === s.id ? "sel" : "",
           onclick: () => openStudent(s), onkeydown: (e) => { if (e.key === "Enter") openStudent(s); },
-          onmouseenter: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(900); }, onmouseleave: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(s._sel ? 1000 : 100); } },
+          onmouseenter: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(900); }, onmouseleave: () => { const m = N.markers[s.id]; if (m) m.setZIndexOffset(s._mini ? 0 : 100); } },
         avatar(cleanName(s.full_name), s.last_visit ? "done" : "todo", facColor(s.faculty)),
         el("div", { class: "who" },
           el("div", { class: "name" }, cleanName(s.full_name)),
           el("div", { class: "fac" }, facDot(s.faculty), [s.faculty || "Faculty not set", s.group_name].filter(Boolean).join(" · ")),
           el("div", { class: "sub" }, s.last_visit ? `Visited ${relTime(s.last_visit)}` : s.address || "")),
-        el("div", { class: "dist" }, el("b", null, fmtDist(s.distance)), el("span", { class: "dir" }, arrow, dirName(s.bearing))));
+        distCell);
       li.style.animationDelay = Math.min(i, 12) * 25 + "ms";
       ul.append(li);
     });
   }
 
+  // Zoom the map to show you and the student, draw the line between, and turn on the compass.
+  function showTheWay(s) {
+    startCompass();
+    if (N.pos && !N.pos.approx) {
+      N.userMoved = true;
+      N.map.fitBounds([[N.pos.lat, N.pos.lon], [s.lat, s.lon]], { padding: [70, 70], maxZoom: 17, animate: true });
+      drawRoute();
+      if (mobile()) $("#v-map").classList.add("full");
+    } else {
+      N.map.setView([s.lat, s.lon], 16, { animate: true });
+      toast("Turn on your location (or use your phone) to get directions");
+      if (!DESKTOP) { locHelp(null); stopWatch(); startWatch(); }
+    }
+  }
   function fillDirection(s) {
+    const hasDist = N.pos && !N.pos.approx && s.distance !== null && s.distance !== undefined;
+    $("#d-direction").classList.toggle("nodist", !hasDist);
+    if (!hasDist) {
+      N.dirBearing = null;
+      $("#d-dist").textContent = "—";
+      $("#d-dir").textContent = "Share your location to get directions";
+      drawRoute();
+      return;
+    }
     N.dirBearing = s.bearing;
     const mins = Math.max(1, Math.round(s.distance / 75));   // ~75 m per minute on foot
     $("#d-dist").textContent = fmtDist(s.distance);
@@ -698,7 +786,7 @@
       $("#d-group").textContent = d.group_name || "No group"; $("#d-no").textContent = d.student_no;
       const st = $("#d-status"); st.className = "status-pill " + (done ? "done" : "todo"); st.textContent = done ? "Visited" : "Not visited";
       fillDirection(s);
-      startCompass();
+      $("#d-go").onclick = () => showTheWay(d);
       $("#d-address").textContent = d.address || "—";
       $("#d-phone").textContent = d.phone || "—";
       $("#d-notes").textContent = d.notes || "—";
@@ -869,7 +957,7 @@
       if (!r.pending.length) ul.append(el("li", { class: "rv-empty" }, icon("circle-check"), el("p", null, "Nothing waiting. New Telegram registrations will appear here.")));
       for (const st of r.pending) {
         if (st.lat !== null && st.lat !== undefined) {
-          const m = L.marker([st.lat, st.lon], { icon: pinIcon(st, false) }).addTo(R.layer);
+          const m = L.marker([st.lat, st.lon], { icon: pinIcon(st, false, false) }).addTo(R.layer);
           m.on("click", () => selectReview(st.id)); R.markers[st.id] = m;
         }
         const reason = el("input", { placeholder: "Reason sent to the student (optional)", maxlength: "300", class: "reason hidden" });
@@ -1104,7 +1192,7 @@
     const f = $("#f-student"), lat = parseFloat(f.lat.value), lon = parseFloat(f.lon.value);
     if (A.pin) { A.map.removeLayer(A.pin); A.pin = null; }
     if (isFinite(lat) && isFinite(lon)) {
-      A.pin = L.marker([lat, lon], { icon: pinIcon({ full_name: f.full_name.value || "New student", faculty: f.faculty.value, group_name: f.group_name.value }, false) }).addTo(A.map);
+      A.pin = L.marker([lat, lon], { icon: pinIcon({ full_name: f.full_name.value || "New student", faculty: f.faculty.value, group_name: f.group_name.value }, false, false) }).addTo(A.map);
       if (centre) A.map.setView([lat, lon], 16);
     } else if (centre) A.map.setView(CENTRE, 13);
   }

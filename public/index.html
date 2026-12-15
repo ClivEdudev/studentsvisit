@@ -99,6 +99,7 @@
   <div id="nomap" class="nomap hidden"><svg><use href="/static/icons.svg#i-layers"/></svg>Street map not installed yet. Positions are still exact.</div>
 
   <div class="fabs">
+    <button id="b-all" class="fab" title="Show all students" aria-label="Show all students"><svg><use href="/static/icons.svg#i-users"/></svg></button>
     <button id="b-phone" class="fab" title="Use my phone's location" aria-label="Use my phone's location"><svg><use href="/static/icons.svg#i-smartphone"/></svg></button>
     <button id="b-pick" class="fab" title="Choose a point on the map" aria-label="Choose a point on the map"><svg><use href="/static/icons.svg#i-crosshair"/></svg></button>
     <button id="b-locate" class="fab on" title="Follow my location" aria-label="Follow my location"><svg><use href="/static/icons.svg#i-locate-fixed"/></svg></button>
@@ -112,7 +113,7 @@
     <div id="p-list">
       <div class="p-head">
         <div>
-          <h1>Around you</h1>
+          <h1 id="p-title">Around you</h1>
           <p class="loc"><span class="pulse" id="loc-dot"></span><span id="status">Finding your location…</span></p>
         </div>
       </div>
@@ -144,11 +145,12 @@
           <p class="d-sub"><span class="chip" id="d-group"></span><span id="d-no" class="muted"></span></p>
         </div>
       </div>
-      <div class="d-direction">
+      <div class="d-direction" id="d-direction">
         <span class="arrow" id="d-arrow"><svg><use href="/static/icons.svg#i-navigation-2"/></svg></span>
         <div><b id="d-dist"></b><small id="d-dir"></small></div>
         <span id="d-status" class="status-pill"></span>
       </div>
+      <button class="btn go block" id="d-go" type="button"><svg><use href="/static/icons.svg#i-navigation-2"/></svg>Show me the way</button>
       <div class="actions">
         <a class="btn" id="d-call"><svg><use href="/static/icons.svg#i-phone"/></svg>Call</a>
         <button class="btn" id="d-copy"><svg><use href="/static/icons.svg#i-house"/></svg>Copy address</button>
