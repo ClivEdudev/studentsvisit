@@ -1397,7 +1397,10 @@
     try { me = await api("GET", "/api/me"); } catch (_) { tgLogin(); return; }
     ME = me;
     try { HAS_MAP = (await fetch("/map.pmtiles", { method: "HEAD", credentials: "same-origin" })).ok; } catch (_) {}
-    if (HAS_MAP) HAS_MAP = await mapHelperReady();
+    // The map file is served with Range support, so protomaps can read it directly.
+    // The service worker is only a caching optimization — don't require it (it fails
+    // in Telegram's in-app webview on iOS, which would otherwise hide the map).
+    if (HAS_MAP) { HAS_MAP = !!window.protomapsL; mapHelperReady().catch(() => {}); }
     $$(".app-name").forEach((e) => (e.textContent = me.app_name));
     document.title = me.app_name;
     TGB.ready(); TGB.expand();
