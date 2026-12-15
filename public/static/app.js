@@ -131,9 +131,21 @@
     ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
   }
   function passkeyError(e) {
-    if (e && e.name === "NotAllowedError") return "Cancelled, or your device didn't confirm. Try again.";
+    if (e && e.name === "NotAllowedError") return "No passkey was used. If yours is on another device, pick \u201cUse a phone or tablet\u201d when your browser asks. See the tips below.";
     if (e && e.name === "InvalidStateError") return "This device already has a passkey for this account. Just sign in.";
     return (e && e.message) || "Something went wrong. Try again.";
+  }
+  function loginHelp(force) {
+    const box = $("#login-help");
+    if (!force && !box.classList.contains("hidden")) { show(box, false); return; }
+    box.replaceChildren(
+      el("div", { class: "lh-item" }, el("b", null, "Your passkey is on your phone?"),
+        el("p", null, "When your browser asks, choose \u201cUse a phone or tablet\u201d and scan the code with that phone. Make sure Bluetooth is on.")),
+      el("div", { class: "lh-item" }, el("b", null, "New computer or phone?"),
+        el("p", null, "Ask your admin for a one-time setup link, open it on this device, and create a passkey here.")),
+      el("div", { class: "lh-item" }, el("b", null, "Admin locked out of every device?"),
+        el("p", null, "In Cloudflare, add a Secret named SV_SETUP_KEY, redeploy, then open /setup/ followed by that key on this device to make a new passkey. Remove the secret afterwards.")));
+    show(box);
   }
   function supportsPasskeys() { return !!(WA && WA.browserSupportsWebAuthn && WA.browserSupportsWebAuthn()); }
 
@@ -146,7 +158,7 @@
       const response = await WA.startAuthentication({ optionsJSON: opts });
       await api("POST", "/api/login/verify", { response, trust: $("#trust-login").checked });
       boot();
-    } catch (e) { $("#e-login").textContent = passkeyError(e); }
+    } catch (e) { $("#e-login").textContent = passkeyError(e); loginHelp(true); }
     finally { btn.disabled = false; }
   });
 
@@ -166,6 +178,7 @@
       show($("#b-setup"), false); show($("#setup-device").closest(".field"), false); show($(".steps"), false);
     }
   }
+  $("#b-trouble").addEventListener("click", () => loginHelp());
   $("#b-setup").addEventListener("click", async () => {
     const btn = $("#b-setup"); $("#e-setup").textContent = "";
     if (!supportsPasskeys()) { browserNotice("#auth-notice"); $("#e-setup").textContent = "This browser can't use passkeys. Open the link in Chrome, Safari, Edge, Firefox or Samsung Internet."; return; }

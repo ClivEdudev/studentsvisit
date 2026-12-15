@@ -43,7 +43,8 @@
       <label class="trust"><input type="checkbox" id="trust-login"><span><b>Keep me signed in on this device</b><small>Only on your own phone or computer. You stay signed in for up to 30 days, until you sign out.</small></span></label>
       <p class="err" id="e-login"></p>
       <button class="btn primary block big" id="b-passkey" type="button"><svg><use href="/static/icons.svg#i-fingerprint"/></svg>Sign in with passkey</button>
-      <p class="fine center">No passkey on this device? Ask your admin for a setup link.</p>
+      <button class="linklike" id="b-trouble" type="button">Trouble signing in?</button>
+      <div id="login-help" class="lochelp hidden"></div>
     </div>
 
     <div id="f-share" class="auth-form hidden">
