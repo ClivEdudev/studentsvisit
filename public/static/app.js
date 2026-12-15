@@ -130,9 +130,13 @@
     show($("#v-login")); browserNotice("#auth-notice");
     ["#f-login", "#f-setup", "#f-share"].forEach((f) => show($(f), f === which));
   }
-  function passkeyError(e) {
-    if (e && e.name === "NotAllowedError") return "No passkey was used. If yours is on another device, pick \u201cUse a phone or tablet\u201d when your browser asks. See the tips below.";
-    if (e && e.name === "InvalidStateError") return "This device already has a passkey for this account. Just sign in.";
+  function passkeyError(e, mode) {
+    if (e && e.name === "NotAllowedError") return mode === "setup"
+      ? "The passkey wasn\u2019t created \u2014 it was cancelled or declined. Try again and choose your phone\u2019s built-in option (Face ID or fingerprint)."
+      : "No passkey was used. If yours is on another device, pick \u201cUse a phone or tablet\u201d when your browser asks. See the tips below.";
+    if (e && e.name === "InvalidStateError") return mode === "setup"
+      ? "This device already has a passkey for this account. You can sign in now."
+      : "This device already has a passkey for this account. Just sign in.";
     return (e && e.message) || "Something went wrong. Try again.";
   }
   function loginHelp(force) {
@@ -190,7 +194,12 @@
       await api("POST", `/api/setup/${t}/verify`, { response, device: $("#setup-device").value.trim(), trust: $("#trust-setup").checked });
       history.replaceState(null, "", "/");
       toast("Passkey created"); boot();
-    } catch (e) { $("#e-setup").textContent = passkeyError(e); }
+    } catch (e) {
+      $("#e-setup").textContent = passkeyError(e, "setup");
+      const hint = $("#setup-hint"); const isChrome = /CriOS/.test(navigator.userAgent);
+      if (IOS) { hint.textContent = isChrome ? "On iPhone, open this link in Safari and save the passkey with Face ID — Chrome/Google passkeys often fail here." : "Tap again and choose \u201ciCloud Keychain\u201d (Face ID), not another provider."; show(hint); }
+      else show(hint, false);
+    }
     finally { btn.disabled = false; }
   });
 
