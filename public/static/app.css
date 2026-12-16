@@ -691,3 +691,18 @@ textarea{resize:vertical}
 /* Rating: prevent iOS double-tap zoom/ghost-clicks on the stars; clear button */
 .stars.pick .star{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .rate-clear{margin-left:10px;font-size:12px;font-weight:600;color:var(--text-3);background:none;border:0;text-decoration:underline;cursor:pointer;padding:2px 4px;touch-action:manipulation}
+
+/* ============================================================ route guidance bar */
+.routebar{position:absolute;z-index:730;left:12px;right:12px;top:76px;display:flex;align-items:center;gap:10px;padding:7px 8px 7px 8px;border-radius:16px;background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:var(--shadow-lg)}
+.routebar[hidden]{display:none}
+.rb-modes{display:flex;gap:4px;background:var(--surface-2);border-radius:12px;padding:3px}
+.rb-mode{display:grid;place-items:center;width:38px;height:34px;border:0;border-radius:9px;background:none;color:var(--text-3);cursor:pointer;transition:all .15s var(--ease)}
+.rb-mode svg{width:20px;height:20px}
+.rb-mode.on{background:var(--accent);color:#fff;box-shadow:var(--shadow)}
+.rb-info{display:flex;flex-direction:column;line-height:1.15;flex:1;min-width:0}
+.rb-info b{font-size:16px;color:var(--text)}
+.rb-info span{font-size:12.5px;color:var(--text-3)}
+.rb-close{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:10px;background:var(--surface-2);color:var(--text-2);cursor:pointer;flex:none;transition:all .15s var(--ease)}
+.rb-close:active{transform:scale(.92)}
+.rb-close svg{width:17px;height:17px}
+@media (max-width:640px){ .routebar{top:70px;left:10px;right:10px} }

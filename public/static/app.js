@@ -561,6 +561,9 @@
     m.remove("full");
     m.toggle("collapsed");
   });
+  $("#rb-car").addEventListener("click", () => { if (N.routeMode === "car") return; N.routeMode = "car"; requestRoute({ fit: true }); });
+  $("#rb-foot").addEventListener("click", () => { if (N.routeMode === "foot") return; N.routeMode = "foot"; requestRoute({ fit: true }); });
+  $("#rb-close").addEventListener("click", stopRoute);
 
   function setPos(lat, lon, acc, manual, approx) {
     if (N.showAll) { N.showAll = false; $("#panel").classList.remove("allmode"); $("#p-title").textContent = "Around you"; }
@@ -609,14 +612,56 @@
 
   // A dotted line on the map from where you are to the open student's home, redrawn as you move.
   // It stays on the self-hosted map; no address ever leaves the site.
+  const metersBetween = (a, b, c, d) => {
+    const R = 6371000, p = Math.PI / 180, dLa = (c - a) * p, dLo = (d - b) * p;
+    const x = Math.sin(dLa / 2) ** 2 + Math.cos(a * p) * Math.cos(c * p) * Math.sin(dLo / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  };
+  function clearRoute() { for (const k of ["route", "routeCase"]) if (N[k]) { N[k].remove(); N[k] = null; } }
   function drawRoute() {
     const s = N.current, ok = s && N.pos && !N.pos.approx && s.lat !== null && s.lat !== undefined;
-    if (!ok) { if (N.route) { N.route.remove(); N.route = null; } return; }
-    const pts = [[N.pos.lat, N.pos.lon], [s.lat, s.lon]];
-    if (!N.route) N.route = L.polyline(pts, { className: "routeline", color: "#1f5c46", weight: 4, opacity: .95, dashArray: "1 11", lineCap: "round", interactive: false }).addTo(N.map);
-    else N.route.setLatLngs(pts);
-    if (N.route.bringToFront) N.route.bringToFront();
+    if (!ok) { clearRoute(); return; }
+    // When guiding is on and we have a real street path, draw that; otherwise a direct dashed line.
+    const road = N.routeActive && N.routeCoords && N.routeCoords.length > 1;
+    const pts = road ? N.routeCoords : [[N.pos.lat, N.pos.lon], [s.lat, s.lon]];
+    if (road) {
+      if (!N.routeCase) N.routeCase = L.polyline(pts, { color: "#0b3b2c", weight: 9, opacity: .4, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
+      else N.routeCase.setLatLngs(pts);
+    } else if (N.routeCase) { N.routeCase.remove(); N.routeCase = null; }
+    const style = road ? { color: "#2f9e5b", weight: 5.5, dashArray: null } : { color: "#1f5c46", weight: 4, dashArray: "1 11" };
+    if (!N.route) N.route = L.polyline(pts, { className: "routeline", opacity: .97, lineCap: "round", lineJoin: "round", interactive: false, ...style }).addTo(N.map);
+    else { N.route.setLatLngs(pts); N.route.setStyle(style); }
+    N.routeCase && N.routeCase.bringToFront && N.routeCase.bringToFront();
+    N.route.bringToFront && N.route.bringToFront();
+    // Recompute the street path as you move far enough along it.
+    if (N.routeActive && N.routeFrom && !N.routeBusy && metersBetween(N.pos.lat, N.pos.lon, N.routeFrom.lat, N.routeFrom.lon) > 45 && Date.now() - (N.routeAt || 0) > 8000) requestRoute({});
   }
+  function setRouteBar(st) {
+    const bar = $("#routebar"); if (!bar) return;
+    bar.hidden = !N.routeActive;
+    $("#rb-car").classList.toggle("on", N.routeMode !== "foot");
+    $("#rb-foot").classList.toggle("on", N.routeMode === "foot");
+    if (!st || st.loading) { $("#rb-eta").textContent = "…"; $("#rb-dist").textContent = ""; return; }
+    if (st.fallback) { $("#rb-eta").textContent = "Direct line"; $("#rb-dist").textContent = s2(st.distance); return; }
+    $("#rb-eta").textContent = Math.max(1, Math.round(st.duration / 60)) + " min";
+    $("#rb-dist").textContent = s2(st.distance);
+  }
+  function s2(m) { return m == null ? "" : fmtDist(m); }
+  async function requestRoute(opts) {
+    const s = N.current; if (!s || !N.pos || N.pos.approx || s.lat == null) return;
+    N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now();
+    N.routeFrom = { lat: N.pos.lat, lon: N.pos.lon };
+    setRouteBar({ loading: true });
+    try {
+      const r = await api("GET", `/api/route?from=${N.pos.lat},${N.pos.lon}&to=${s.lat},${s.lon}&mode=${N.routeMode}`);
+      if (r && r.ok && Array.isArray(r.coords) && r.coords.length > 1) { N.routeCoords = r.coords; setRouteBar({ distance: r.distance, duration: r.duration }); }
+      else { N.routeCoords = null; setRouteBar({ fallback: true, distance: metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon) }); }
+    } catch (_) { N.routeCoords = null; setRouteBar({ fallback: true, distance: metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon) }); }
+    N.routeBusy = false;
+    drawRoute();
+    if (opts && opts.fit && N.routeCoords) N.map.fitBounds(N.routeCoords, { padding: [70, 70], maxZoom: 17, animate: true });
+  }
+  function stopRoute() { N.routeActive = false; N.routeCoords = null; N.routeFrom = null; clearRoute(); const b = $("#routebar"); if (b) b.hidden = true; }
 
   // Precise, real-world directing: a compass heading (where the phone points) turns the card's
   // arrow so it aims at the student's home as you turn. Without a compass it falls back to the
@@ -754,9 +799,8 @@
     startCompass();
     if (N.pos && !N.pos.approx) {
       N.userMoved = true;
-      N.map.fitBounds([[N.pos.lat, N.pos.lon], [s.lat, s.lon]], { padding: [70, 70], maxZoom: 17, animate: true });
-      drawRoute();
-      if (mobile()) { $("#v-map").classList.remove("collapsed"); $("#v-map").classList.add("full"); }
+      if (mobile()) { $("#v-map").classList.remove("full"); $("#v-map").classList.add("collapsed"); } // drop the sheet so the route is visible
+      requestRoute({ fit: true });
     } else {
       N.map.setView([s.lat, s.lon], 16, { animate: true });
       toast("Turn on your location (or use your phone) to get directions");
@@ -782,6 +826,7 @@
   }
 
   async function openStudent(s) {
+    if (N.current && N.current.id !== s.id) stopRoute();   // dropping an active route when moving to another student
     N.current = s; layoutPins();
     try {
       const d = await api("GET", `/api/students/${s.id}`);
@@ -825,6 +870,7 @@
   }
   $("#d-arrow").addEventListener("click", () => { startCompass(); if (!N.compass) toast("Compass isn't available on this device"); });
   $("#b-close").addEventListener("click", () => {
+    stopRoute();
     N.current = null; layoutPins(); $("#v-map").classList.remove("full", "collapsed"); show($("#p-detail"), false); show($("#p-list")); renderList();
   });
   // ---- visit form: living-conditions rating + proof photos

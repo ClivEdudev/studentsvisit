@@ -114,6 +114,14 @@
 <main id="v-map" class="mapview hidden">
   <div id="map" class="map" aria-label="Map"></div>
   <div id="maploading" class="maploading" hidden><span class="spin"></span>Loading the map…</div>
+  <div id="routebar" class="routebar" hidden>
+    <div class="rb-modes">
+      <button id="rb-car" class="rb-mode on" type="button" aria-label="By car"><svg><use href="/static/icons.svg#i-car"/></svg></button>
+      <button id="rb-foot" class="rb-mode" type="button" aria-label="On foot"><svg><use href="/static/icons.svg#i-walk"/></svg></button>
+    </div>
+    <div class="rb-info"><b id="rb-eta">…</b><span id="rb-dist" class="notranslate"></span></div>
+    <button id="rb-close" class="rb-close" type="button" aria-label="Stop"><svg><use href="/static/icons.svg#i-x"/></svg></button>
+  </div>
   <div id="nomap" class="nomap hidden"><svg><use href="/static/icons.svg#i-layers"/></svg>Street map not installed yet. Positions are still exact.</div>
 
   <div class="fabs">
