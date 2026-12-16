@@ -627,12 +627,16 @@
     const haveEnds = N.pos && !N.pos.approx && tgt && tgt.lat !== null && tgt.lat !== undefined;
     if (!road && !haveEnds) { clearRoute(); return; }
     const pts = road ? N.routeCoords : [[N.pos.lat, N.pos.lon], [tgt.lat, tgt.lon]];
+    // Draw the route on a dedicated canvas renderer sized to the map — the default SVG overlay
+    // mis-sizes itself here (protomaps is the only other layer) and hides the line off-screen.
+    if (!N.vren) N.vren = L.canvas({ padding: 0.6 }).addTo(N.map);
+    const ren = N.vren;
     if (road) {
-      if (!N.routeCase) N.routeCase = L.polyline(pts, { color: "#15307a", weight: 12, opacity: .55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
+      if (!N.routeCase) N.routeCase = L.polyline(pts, { renderer: ren, color: "#15307a", weight: 12, opacity: .55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
       else N.routeCase.setLatLngs(pts);
     } else if (N.routeCase) { N.routeCase.remove(); N.routeCase = null; }
     const style = road ? { color: "#2b6bff", weight: 7, opacity: 1, dashArray: null } : { color: "#1f5c46", weight: 4, opacity: .95, dashArray: "1 11" };
-    if (!N.route) N.route = L.polyline(pts, { className: "routeline", lineCap: "round", lineJoin: "round", interactive: false, ...style }).addTo(N.map);
+    if (!N.route) N.route = L.polyline(pts, { renderer: ren, className: "routeline", lineCap: "round", lineJoin: "round", interactive: false, ...style }).addTo(N.map);
     else { N.route.setLatLngs(pts); N.route.setStyle(style); }
     N.routeCase && N.routeCase.bringToFront && N.routeCase.bringToFront();
     N.route.bringToFront && N.route.bringToFront();
