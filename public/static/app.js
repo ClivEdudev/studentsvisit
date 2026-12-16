@@ -880,11 +880,12 @@
   function renderStarPicker() {
     const box = $("#v-stars"); box.replaceChildren();
     for (let i = 1; i <= 5; i++) {
-      const b = el("button", { type: "button", class: "star" + (i <= VISIT.rating ? " on" : ""), role: "radio",
+      const on = i <= VISIT.rating;
+      const b = el("button", { type: "button", class: "star" + (on ? " on" : ""), role: "radio",
         "aria-checked": i === VISIT.rating ? "true" : "false", "aria-label": i + " of 5", onclick: () => {
           VISIT.rating = i;   // a tap always sets this rating (no toggle — avoids iOS double-tap clearing it)
           renderStarPicker(); TGB.haptic("light");
-        } }, icon("star"));
+        } }, icon(on ? "star-fill" : "star"));
       box.append(b);
     }
     const hint = $("#v-rate-hint");
@@ -1639,7 +1640,7 @@
   // a small read-only star row (1–5)
   function starRow(n) {
     const w = el("span", { class: "stars sm", title: n + "/5" });
-    for (let i = 1; i <= 5; i++) w.append(el("span", { class: "star" + (i <= n ? " on" : "") }, icon("star")));
+    for (let i = 1; i <= 5; i++) w.append(el("span", { class: "star" + (i <= n ? " on" : "") }, icon(i <= n ? "star-fill" : "star")));
     return w;
   }
 
