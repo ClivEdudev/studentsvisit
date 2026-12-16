@@ -101,7 +101,7 @@
     return a;
   }
 
-  let ME = null, HAS_MAP = false, MAP_DIAG = "";
+  let ME = null, HAS_MAP = false, MAP_DIAG = "", MAP_TILE_ERR = "";
 
   // ------------------------------------------------------------ Telegram Mini App sign-in
   const UA = navigator.userAgent;
@@ -319,12 +319,13 @@
   function showNomap() {
     const n = $("#nomap");
     if (!n) return;
-    const broken = !HAS_MAP || !!MAP_DIAG;
+    const reason = MAP_DIAG || MAP_TILE_ERR;
+    const broken = !HAS_MAP || !!reason;
     show(n, broken);
     const why = n.querySelector(".nomap-why");
     if (why) why.remove();
-    if (broken && MAP_DIAG) {
-      const s = el("small", { class: "nomap-why notranslate" }, MAP_DIAG);
+    if (broken && reason) {
+      const s = el("small", { class: "nomap-why notranslate" }, reason);
       n.appendChild(s);
     }
   }
@@ -1407,8 +1408,28 @@
     if (tab[view] && $(tab[view])) $(tab[view]).classList.add("on");
   }
 
+  // Tile loading happens asynchronously inside the renderer; when it fails (a bad Range
+  // response, a broken DecompressionStream) the error only reaches the console, which is
+  // invisible in the Telegram webview. Capture the first map-related error so the notice
+  // can show it, turning a silently-blank map into something diagnosable.
+  function captureMapErrors() {
+    const rel = /pmtiles|protomaps|decompress|gunzip|gzip|\btile\b|zxy|range|FetchSource|DecompressionStream|Failed to fetch/i;
+    const note = (src, raw, extra) => {
+      const msg = String(raw == null ? "" : (raw.message || raw));
+      const hay = (msg + " " + (extra || "")).trim();
+      if (MAP_TILE_ERR || !rel.test(hay)) return;
+      MAP_TILE_ERR = src + ": " + msg.slice(0, 180);
+      try { showNomap(); } catch (_) {}
+    };
+    const oe = console.error.bind(console);
+    console.error = function () { try { note("render", Array.prototype.join.call(arguments, " ")); } catch (_) {} return oe.apply(null, arguments); };
+    addEventListener("unhandledrejection", (e) => { const r = e && e.reason; note("async", r, r && r.stack); });
+    addEventListener("error", (e) => { const er = e && e.error; note("load", er || (e && e.message), (er && er.stack) || (e && e.filename)); });
+  }
+
   async function boot() {
     applyTgTheme();
+    captureMapErrors();
     let me;
     try { me = await api("GET", "/api/me"); } catch (_) { tgLogin(); return; }
     ME = me;
