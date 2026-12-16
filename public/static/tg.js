@@ -56,10 +56,14 @@
     setBackgroundColor: function (c) { postEvent("web_app_set_background_color", { color: c }); },
     haptic: function (style) { postEvent("web_app_trigger_haptic_feedback", { type: "impact", impact_style: style || "light" }); },
     notification: function (type) { postEvent("web_app_trigger_haptic_feedback", { type: "notification", notification_type: type || "success" }); },
+    // Stop the pull-down gesture from minimising/closing the app, so scrolling a long page works.
+    disableSwipes: function () { postEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: false }); },
     close: function () { postEvent("web_app_close"); }
   };
 
-  // Tell Telegram we're alive and take the full height straight away, so there's no grey gap.
+  // Tell Telegram we're alive, take the full height straight away (no grey gap), and keep the
+  // pull-down gesture from closing the app while the person scrolls.
   W.TG.ready();
   W.TG.expand();
+  W.TG.disableSwipes();
 })();

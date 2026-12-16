@@ -10,9 +10,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
-<link rel="stylesheet" href="/static/app.css?v=20261216f">
-<script src="/static/theme.js?v=20261216f"></script>
-<script src="/static/tg.js?v=20261216f"></script>
+<link rel="stylesheet" href="/static/app.css?v=20261216g">
+<script src="/static/theme.js?v=20261216g"></script>
+<script src="/static/tg.js?v=20261216g"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -192,8 +192,8 @@
         <textarea name="note" rows="2" placeholder="How did the visit go? (optional)" maxlength="1000"></textarea>
         <div class="photos-add">
           <div id="v-photos" class="thumbs"></div>
-          <label class="btn ghost" id="v-addphoto"><svg><use href="/static/icons.svg#i-camera"/></svg>Add photo
-            <input type="file" id="v-photo-input" accept="image/*" capture="environment" multiple hidden></label>
+          <label class="btn ghost" id="v-addphoto"><svg><use href="/static/icons.svg#i-image"/></svg>Add photos
+            <input type="file" id="v-photo-input" accept="image/*" multiple hidden></label>
         </div>
         <button class="btn primary block" type="submit"><svg><use href="/static/icons.svg#i-circle-check"/></svg>Mark as visited</button>
       </form>
@@ -449,12 +449,13 @@
   <a href="/" id="t-home"><svg><use href="/static/icons.svg#i-layout-dashboard"/></svg><span>Home</span></a>
   <a href="/map" id="t-map"><svg><use href="/static/icons.svg#i-map"/></svg><span>Map</span></a>
   <a href="/review" id="t-review" class="hidden"><svg><use href="/static/icons.svg#i-clipboard-check"/></svg><span>Check</span><b id="t-review-count" class="navbadge hidden"></b></a>
+  <a href="/admin" id="t-admin" class="hidden"><svg><use href="/static/icons.svg#i-building"/></svg><span>Admin</span></a>
   <a href="/profile" id="t-profile"><svg><use href="/static/icons.svg#i-user"/></svg><span>Me</span></a>
 </nav>
 
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
-<script src="/static/i18n.js?v=20261216f"></script>
-<script src="/static/app.js?v=20261216f"></script>
+<script src="/static/i18n.js?v=20261216g"></script>
+<script src="/static/app.js?v=20261216g"></script>
 </body>
 </html>

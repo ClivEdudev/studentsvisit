@@ -526,7 +526,13 @@
     N.filter = t.dataset.f; renderList();
   }));
   $("#flt").addEventListener("input", (e) => { N.q = e.target.value.trim().toLowerCase(); renderList(); });
-  $("#handle").addEventListener("click", () => $("#v-map").classList.toggle("full"));
+  // The bottom sheet cycles: default list height → full → peek → default.
+  $("#handle").addEventListener("click", () => {
+    const m = $("#v-map").classList;
+    if (m.contains("collapsed")) m.remove("collapsed");
+    else if (m.contains("full")) { m.remove("full"); m.add("collapsed"); }
+    else m.add("full");
+  });
 
   function setPos(lat, lon, acc, manual, approx) {
     if (N.showAll) { N.showAll = false; $("#panel").classList.remove("allmode"); $("#p-title").textContent = "Around you"; }
@@ -722,7 +728,7 @@
       N.userMoved = true;
       N.map.fitBounds([[N.pos.lat, N.pos.lon], [s.lat, s.lon]], { padding: [70, 70], maxZoom: 17, animate: true });
       drawRoute();
-      if (mobile()) $("#v-map").classList.add("full");
+      if (mobile()) { $("#v-map").classList.remove("collapsed"); $("#v-map").classList.add("full"); }
     } else {
       N.map.setView([s.lat, s.lon], 16, { animate: true });
       toast("Turn on your location (or use your phone) to get directions");
@@ -785,13 +791,13 @@
           el("button", { class: "thumb", type: "button", onclick: () => openPhoto("/api/photos/" + k) }, el("img", { src: "/api/photos/" + k, alt: "Visit photo", loading: "lazy" })))) : null));
       show($("#p-list"), false); show($("#p-detail"));
       $("#p-detail").scrollTop = 0;
-      if (mobile()) $("#v-map").classList.add("full");
+      if (mobile()) { $("#v-map").classList.remove("collapsed"); $("#v-map").classList.add("full"); }
       else if (!N.map.getBounds().pad(-0.1).contains([s.lat, s.lon])) N.map.panTo([s.lat, s.lon], { animate: true }); // only if off-screen
     } catch (e) { toast(e.message); }
   }
   $("#d-arrow").addEventListener("click", () => { startCompass(); if (!N.compass) toast("Compass isn't available on this device"); });
   $("#b-close").addEventListener("click", () => {
-    N.current = null; layoutPins(); show($("#p-detail"), false); show($("#p-list")); renderList();
+    N.current = null; layoutPins(); $("#v-map").classList.remove("full", "collapsed"); show($("#p-detail"), false); show($("#p-list")); renderList();
   });
   // ---- visit form: living-conditions rating + proof photos
   const VISIT = { rating: 0, photos: [], busy: 0 };
@@ -1325,8 +1331,10 @@
         const r0 = +row[1], media = relMap[embed[1]];
         if (byRow.has(r0) || !media || !files[media]) continue;
         if (!linkCache.has(media)) linkCache.set(media, await decodeQrPng(files[media]).catch(() => null));
-        const co = coordsFromLink(linkCache.get(media));
-        if (co) byRow.set(r0, co);
+        const link = linkCache.get(media); if (!link) continue;
+        const co = coordsFromLink(link);
+        // Coordinates straight from the QR, or the short link for the server to resolve.
+        byRow.set(r0, co || { link });
       }
     }
     return byRow;
@@ -1348,21 +1356,24 @@
   async function buildRosterImport(file, allRows) {
     const coords = await rosterCoords(file).catch(() => new Map());
     const hi = Math.max(0, headerIndex(allRows));
-    const header = ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon"];
-    const out = [header]; let withCoords = 0, people = 0;
+    const header = ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon", "maplink"];
+    const out = [header]; let withCoords = 0, links = 0, people = 0;
     for (let k = hi + 1; k < allRows.length; k++) {
       const r = allRows[k]; if (!Array.isArray(r)) continue;
       const g = (i) => (r[i] == null ? "" : String(r[i]).trim());
+      // Only numbered rows are students; the title, header and dean/deputy signature rows
+      // have no sequence number in the first column.
+      if (!/^\d+$/.test(g(0))) continue;
       const name = g(1);
-      if (!name || norm(name).length < 2) continue;              // skip blanks and the footer rows
-      if (/^(yoshlar|fakultet\s*dekan|dekan)/i.test(name)) continue;
+      if (!name || norm(name).length < 2) continue;
       people++;
       const co = coords.get(k);                                   // anchor row == array index (both 0-based Excel rows)
-      if (co) withCoords++;
+      if (co && co.lat != null) withCoords++;
+      else if (co && co.link) links++;
       out.push([autoStudentId(name, g(5)), name, g(2), g(3), g(4), "", g(5), g(6), g(7), g(8), g(9), g(10), g(11),
-        co ? co.lat : "", co ? co.lon : ""]);
+        co && co.lat != null ? co.lat : "", co && co.lat != null ? co.lon : "", co && co.link ? co.link : ""]);
     }
-    return { rows: out, withCoords, people, placed: coords.size };
+    return { rows: out, withCoords, links, people };
   }
 
   $("#b-import").addEventListener("click", async () => {
@@ -1373,15 +1384,19 @@
     show(out); out.replaceChildren(el("span", { class: "muted" }, "Reading the file…"));
     try {
       let rows = await readRows(file), note = null;
+      let built = null;
       if (/\.(xlsx|xlsm)$/i.test(file.name) && isRosterFormat(rows)) {
         out.replaceChildren(el("span", { class: "muted" }, "Reading QR locations…"));
-        const built = await buildRosterImport(file, rows);
+        built = await buildRosterImport(file, rows);
         rows = built.rows;
-        const missing = built.people - built.withCoords;
-        note = `Read ${built.withCoords} of ${built.people} locations from the QR codes` +
-          (missing > 0 ? ` · ${missing} had short links — set those on the map by hand` : "") + ".";
       }
       const r = await api("POST", "/api/admin/import", { filename: file.name, rows });
+      if (built) {
+        const placed = Math.min(built.people, built.withCoords + (r.resolved || 0));
+        const missing = built.people - placed;
+        note = `Placed ${placed} of ${built.people} student locations from the QR codes` +
+          (missing > 0 ? ` · ${missing} still need a pin by hand` : "") + ".";
+      }
       out.replaceChildren(...[
         el("b", null, `${r.added} added · ${r.updated} updated · ${r.error_count} with problems`),
         note ? el("p", { class: "muted fine" }, note) : null,
@@ -1557,7 +1572,8 @@
     if (top[view] && $(top[view])) $(top[view]).classList.add("on");
     show($("#tabbar"));
     show($("#t-review"), ME && ME.can_review);
-    const tab = { home: "#t-home", map: "#t-map", review: "#t-review", profile: "#t-profile" };
+    show($("#t-admin"), ME && ME.role === "admin");
+    const tab = { home: "#t-home", map: "#t-map", review: "#t-review", admin: "#t-admin", profile: "#t-profile" };
     $$("#tabbar a").forEach((a) => a.classList.remove("on"));
     if (tab[view] && $(tab[view])) $(tab[view]).classList.add("on");
   }
