@@ -578,6 +578,7 @@
       N.centered = approx ? "approx" : "real";
     }
     fetchNearby(!!manual);
+    navTick();
   }
 
   // The staff member's own marker: a person figure with a white ring, and a cone that shows which
@@ -621,47 +622,84 @@
   function drawRoute() {
     const s = N.current, ok = s && N.pos && !N.pos.approx && s.lat !== null && s.lat !== undefined;
     if (!ok) { clearRoute(); return; }
-    // When guiding is on and we have a real street path, draw that; otherwise a direct dashed line.
+    // When guiding is on and we have a real street path, draw that bold and blue; else a direct dashed line.
     const road = N.routeActive && N.routeCoords && N.routeCoords.length > 1;
     const pts = road ? N.routeCoords : [[N.pos.lat, N.pos.lon], [s.lat, s.lon]];
     if (road) {
-      if (!N.routeCase) N.routeCase = L.polyline(pts, { color: "#0b3b2c", weight: 9, opacity: .4, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
+      if (!N.routeCase) N.routeCase = L.polyline(pts, { color: "#15307a", weight: 12, opacity: .55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
       else N.routeCase.setLatLngs(pts);
     } else if (N.routeCase) { N.routeCase.remove(); N.routeCase = null; }
-    const style = road ? { color: "#2f9e5b", weight: 5.5, dashArray: null } : { color: "#1f5c46", weight: 4, dashArray: "1 11" };
-    if (!N.route) N.route = L.polyline(pts, { className: "routeline", opacity: .97, lineCap: "round", lineJoin: "round", interactive: false, ...style }).addTo(N.map);
+    const style = road ? { color: "#2b6bff", weight: 7, opacity: 1, dashArray: null } : { color: "#1f5c46", weight: 4, opacity: .95, dashArray: "1 11" };
+    if (!N.route) N.route = L.polyline(pts, { className: "routeline", lineCap: "round", lineJoin: "round", interactive: false, ...style }).addTo(N.map);
     else { N.route.setLatLngs(pts); N.route.setStyle(style); }
     N.routeCase && N.routeCase.bringToFront && N.routeCase.bringToFront();
     N.route.bringToFront && N.route.bringToFront();
     // Recompute the street path as you move far enough along it.
     if (N.routeActive && N.routeFrom && !N.routeBusy && metersBetween(N.pos.lat, N.pos.lon, N.routeFrom.lat, N.routeFrom.lon) > 45 && Date.now() - (N.routeAt || 0) > 8000) requestRoute({});
   }
-  function setRouteBar(st) {
-    const bar = $("#routebar"); if (!bar) return;
-    bar.hidden = !N.routeActive;
+  // Update the turn banner: pick the maneuver being approached and show it with the distance to it.
+  function updateNavBar() {
+    const bar = $("#routebar"); if (!bar || !N.routeActive) return;
+    bar.hidden = false;
     $("#rb-car").classList.toggle("on", N.routeMode !== "foot");
     $("#rb-foot").classList.toggle("on", N.routeMode === "foot");
-    if (!st || st.loading) { $("#rb-eta").textContent = "…"; $("#rb-dist").textContent = ""; return; }
-    if (st.fallback) { $("#rb-eta").textContent = "Direct line"; $("#rb-dist").textContent = s2(st.distance); return; }
-    $("#rb-eta").textContent = Math.max(1, Math.round(st.duration / 60)) + " min";
-    $("#rb-dist").textContent = s2(st.distance);
+    const eta = N.routeDur != null ? Math.max(1, Math.round(N.routeDur / 60)) + " min" : null;
+    const total = N.routeDist != null ? fmtDist(N.routeDist) : "";
+    if (N.routeFallback || !N.routeSteps || !N.routeSteps.length) {
+      $("#rb-eta").textContent = N.routeFallback ? "Direct line" : (eta || "…");
+      $("#rb-dist").textContent = [eta, total].filter(Boolean).join(" · ");
+      return;
+    }
+    let idx = N.stepIdx || 0;
+    while (idx < N.routeSteps.length - 1 && N.pos && N.routeSteps[idx].lat != null && metersBetween(N.pos.lat, N.pos.lon, N.routeSteps[idx].lat, N.routeSteps[idx].lon) < 22) idx++;
+    N.stepIdx = idx;
+    const step = N.routeSteps[idx];
+    const dTo = (step && step.lat != null && N.pos) ? metersBetween(N.pos.lat, N.pos.lon, step.lat, step.lon) : null;
+    $("#rb-eta").textContent = step ? step.text : (eta || "…");
+    $("#rb-dist").textContent = [dTo != null ? "in " + fmtDist(dTo) : null, eta, total].filter(Boolean).join(" · ");
   }
-  function s2(m) { return m == null ? "" : fmtDist(m); }
+  // Per position/heading update while guiding: step the banner, follow the user, rotate to heading.
+  function navTick() {
+    if (!N.routeActive) return;
+    updateNavBar();
+    if (N.follow && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: true, duration: .5 });
+    rotateMap();
+  }
+  function rotateMap() {
+    const el = $("#map"); if (!el) return;
+    if (!(N.routeActive && N.follow && N.heading != null)) {
+      if (el.classList.contains("rotated")) { el.classList.remove("rotated"); el.style.transform = ""; N.lastRot = null; N.map.invalidateSize(false); }
+      return;
+    }
+    if (!el.classList.contains("rotated")) { el.classList.add("rotated"); N.map.invalidateSize(false); if (N.pos) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: false }); }
+    // Only re-rotate on a real heading change, so compass noise doesn't make the map wobble.
+    let d = Math.abs(N.heading - (N.lastRot == null ? 999 : N.lastRot)); if (d > 180) d = 360 - d;
+    if (d < 3) return;
+    N.lastRot = N.heading;
+    el.style.transform = "rotate(" + (-N.heading).toFixed(1) + "deg)";
+  }
   async function requestRoute(opts) {
     const s = N.current; if (!s || !N.pos || N.pos.approx || s.lat == null) return;
-    N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now();
+    N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now(); N.follow = true;
     N.routeFrom = { lat: N.pos.lat, lon: N.pos.lon };
-    setRouteBar({ loading: true });
+    const bar = $("#routebar"); if (bar) bar.hidden = false;
+    if (!N.routeCoords) { $("#rb-eta").textContent = "…"; $("#rb-dist").textContent = ""; }
     try {
       const r = await api("GET", `/api/route?from=${N.pos.lat},${N.pos.lon}&to=${s.lat},${s.lon}&mode=${N.routeMode}`);
-      if (r && r.ok && Array.isArray(r.coords) && r.coords.length > 1) { N.routeCoords = r.coords; setRouteBar({ distance: r.distance, duration: r.duration }); }
-      else { N.routeCoords = null; setRouteBar({ fallback: true, distance: metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon) }); }
-    } catch (_) { N.routeCoords = null; setRouteBar({ fallback: true, distance: metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon) }); }
+      if (r && r.ok && Array.isArray(r.coords) && r.coords.length > 1) {
+        N.routeCoords = r.coords; N.routeSteps = Array.isArray(r.steps) ? r.steps : []; N.stepIdx = N.routeSteps.length > 1 ? 1 : 0;
+        N.routeDur = r.duration; N.routeDist = r.distance; N.routeFallback = false;
+      } else { N.routeCoords = null; N.routeSteps = null; N.routeFallback = true; N.routeDur = null; N.routeDist = metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon); }
+    } catch (_) { N.routeCoords = null; N.routeSteps = null; N.routeFallback = true; N.routeDur = null; N.routeDist = metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon); }
     N.routeBusy = false;
-    drawRoute();
+    drawRoute(); updateNavBar();
     if (opts && opts.fit && N.routeCoords) N.map.fitBounds(N.routeCoords, { padding: [70, 70], maxZoom: 17, animate: true });
   }
-  function stopRoute() { N.routeActive = false; N.routeCoords = null; N.routeFrom = null; clearRoute(); const b = $("#routebar"); if (b) b.hidden = true; }
+  function stopRoute() {
+    N.routeActive = false; N.routeCoords = null; N.routeSteps = null; N.routeFrom = null; N.follow = false;
+    clearRoute(); const b = $("#routebar"); if (b) b.hidden = true;
+    const el = $("#map"); if (el && el.classList.contains("rotated")) { el.classList.remove("rotated"); el.style.transform = ""; N.map.invalidateSize(false); }
+  }
 
   // Precise, real-world directing: a compass heading (where the phone points) turns the card's
   // arrow so it aims at the student's home as you turn. Without a compass it falls back to the
@@ -669,7 +707,7 @@
   function onOrient(e) {
     let h = e.webkitCompassHeading != null ? e.webkitCompassHeading
       : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
-    if (h != null && isFinite(h)) { N.heading = h; updateArrow(); }
+    if (h != null && isFinite(h)) { N.heading = h; updateArrow(); if (N.routeActive) rotateMap(); }
   }
   function startCompass() {
     if (N.compass) return;
