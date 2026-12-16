@@ -383,6 +383,7 @@
     "Who": "Kim",
     "What": "Nima",
     "Detail": "Tafsilot",
+    "Loading the map…": "Xarita yuklanmoqda…",
     "Reading the file…": "Fayl o'qilmoqda…",
     "Reading QR locations…": "QR joylashuvlari o'qilmoqda…",
     "Only missing location": "Faqat joylashuvsizlar",

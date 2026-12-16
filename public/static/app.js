@@ -106,6 +106,34 @@
   // the renderer's pure-JS fallback, but the .xlsx importer still needs it to unzip files.
   const NATIVE_DS = (typeof DecompressionStream !== "undefined") ? DecompressionStream : null;
 
+  // IndexedDB cache for the street-map file, so it downloads once per device and then loads
+  // instantly from local storage on every later open (survives restarts; works in the
+  // Telegram webview, where service workers don't). Bump MAP_KEY if the map file changes.
+  const MAP_KEY = "pmtiles-v1";
+  const mapCache = {
+    _db: null,
+    open() {
+      if (this._db) return this._db;
+      this._db = new Promise((res) => {
+        let req; try { req = indexedDB.open("sv-map", 1); } catch (_) { return res(null); }
+        req.onupgradeneeded = () => { try { req.result.createObjectStore("files"); } catch (_) {} };
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => res(null);
+        req.onblocked = () => res(null);
+      });
+      return this._db;
+    },
+    async get(k) {
+      const db = await this.open(); if (!db) return null;
+      return new Promise((res) => { try { const r = db.transaction("files").objectStore("files").get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (_) { res(null); } });
+    },
+    async put(k, v) {
+      const db = await this.open(); if (!db) return;
+      return new Promise((res) => { try { const tx = db.transaction("files", "readwrite"); tx.objectStore("files").put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); tx.onabort = () => res(); } catch (_) { res(); } });
+    },
+  };
+  function mapLoading(on) { const e = document.getElementById("maploading"); if (e) e.hidden = !on; }
+
   // ------------------------------------------------------------ Telegram Mini App sign-in
   const UA = navigator.userAgent;
   const ANDROID = /Android/i.test(UA), IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
@@ -1602,10 +1630,19 @@
       const of = window.fetch.bind(window);
       let bufP = null;
       const loadBuf = () => {
-        if (!bufP) bufP = of("/map.pmtiles", { credentials: "same-origin" }).then(async (r) => {
-          if (!r.ok) throw new Error("map file HTTP " + r.status);
-          return new Uint8Array(await r.arrayBuffer());
-        }).catch((e) => { bufP = null; if (!MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: " + (e && e.message || e); try { showNomap(); } catch (_) {} } throw e; });
+        if (bufP) return bufP;
+        bufP = (async () => {
+          const cached = await mapCache.get(MAP_KEY).catch(() => null);
+          if (cached) return new Uint8Array(cached);           // instant: already on this device
+          mapLoading(true);
+          try {
+            const r = await of("/map.pmtiles", { credentials: "same-origin" });
+            if (!r.ok) throw new Error("map file HTTP " + r.status);
+            const ab = await r.arrayBuffer();
+            mapCache.put(MAP_KEY, ab).catch(() => {});          // keep it for next time
+            return new Uint8Array(ab);
+          } finally { mapLoading(false); }
+        })().catch((e) => { bufP = null; mapLoading(false); if (!MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: " + (e && e.message || e); try { showNomap(); } catch (_) {} } throw e; });
         return bufP;
       };
       window.fetch = function (input, init) {

@@ -661,3 +661,29 @@ textarea{resize:vertical}
 /* Review card: "needs a location" flag */
 .rv-flag{display:flex;align-items:center;gap:7px;margin:8px 0 2px;padding:7px 10px;border-radius:10px;background:rgba(234,88,12,.1);color:var(--todo,#c2410c);font-size:12.5px;font-weight:600}
 .rv-flag svg{width:15px;height:15px;flex:none}
+
+/* Map loading pill (shown only while the street-map file is downloading the first time) */
+.maploading{position:absolute;z-index:720;left:50%;top:84px;transform:translateX(-50%);display:flex;align-items:center;gap:9px;background:var(--glass);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid var(--line);color:var(--text-2);font-size:13.5px;font-weight:600;padding:9px 16px;border-radius:999px;box-shadow:var(--shadow)}
+.maploading[hidden]{display:none}
+.maploading .spin{width:15px;height:15px;border-radius:50%;border:2.5px solid var(--line-2);border-top-color:var(--accent);animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---- polish: tactile feedback, active tab indicator, gentle transitions ---- */
+.btn{transition:transform .12s var(--ease),filter .15s,background .15s,box-shadow .15s}
+.btn:active{transform:translateY(1px) scale(.985)}
+.fab{transition:transform .18s var(--ease),background .2s,box-shadow .2s}
+.fab:active{transform:scale(.92)}
+.tabbar a{transition:color .18s var(--ease)}
+.tabbar a.on::before{content:"";position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:18px;height:3px;border-radius:3px;background:var(--accent)}
+#list li,.rv-card,.grid tbody tr{transition:background .15s var(--ease)}
+#list li:active{background:var(--surface-2)}
+.hcard{transition:transform .2s var(--ease),box-shadow .2s}
+.hcard:active{transform:scale(.99)}
+.radius button,.seg a,.chip{transition:all .15s var(--ease)}
+/* a view fades in softly when it becomes active */
+@media (prefers-reduced-motion:no-preference){
+  #v-home:not(.hidden),#v-profile:not(.hidden),#v-review:not(.hidden),#v-admin:not(.hidden){animation:viewin .28s var(--ease) both}
+  @keyframes viewin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .drawer:not(.hidden){animation:drawerin .3s var(--ease) both}
+  @keyframes drawerin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+}

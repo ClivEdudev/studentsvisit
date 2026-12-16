@@ -10,9 +10,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
-<link rel="stylesheet" href="/static/app.css?v=20261216h">
-<script src="/static/theme.js?v=20261216h"></script>
-<script src="/static/tg.js?v=20261216h"></script>
+<link rel="stylesheet" href="/static/app.css?v=20261216i">
+<script src="/static/theme.js?v=20261216i"></script>
+<script src="/static/tg.js?v=20261216i"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -113,6 +113,7 @@
 <!-- ============================================================ nearby -->
 <main id="v-map" class="mapview hidden">
   <div id="map" class="map" aria-label="Map"></div>
+  <div id="maploading" class="maploading" hidden><span class="spin"></span>Loading the map…</div>
   <div id="nomap" class="nomap hidden"><svg><use href="/static/icons.svg#i-layers"/></svg>Street map not installed yet. Positions are still exact.</div>
 
   <div class="fabs">
@@ -455,7 +456,7 @@
 
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
-<script src="/static/i18n.js?v=20261216h"></script>
-<script src="/static/app.js?v=20261216h"></script>
+<script src="/static/i18n.js?v=20261216i"></script>
+<script src="/static/app.js?v=20261216i"></script>
 </body>
 </html>
