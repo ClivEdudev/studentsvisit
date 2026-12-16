@@ -657,3 +657,7 @@ textarea{resize:vertical}
 .s-filters .search{margin-bottom:0}
 .s-filters .chk{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted,#667);white-space:nowrap;cursor:pointer;user-select:none}
 .s-filters .chk input{width:16px;height:16px;accent-color:var(--accent,#0f766e);cursor:pointer}
+
+/* Review card: "needs a location" flag */
+.rv-flag{display:flex;align-items:center;gap:7px;margin:8px 0 2px;padding:7px 10px;border-radius:10px;background:rgba(234,88,12,.1);color:var(--todo,#c2410c);font-size:12.5px;font-weight:600}
+.rv-flag svg{width:15px;height:15px;flex:none}

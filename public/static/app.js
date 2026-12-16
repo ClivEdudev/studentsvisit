@@ -526,12 +526,12 @@
     N.filter = t.dataset.f; renderList();
   }));
   $("#flt").addEventListener("input", (e) => { N.q = e.target.value.trim().toLowerCase(); renderList(); });
-  // The bottom sheet cycles: default list height → full → peek → default.
+  // The bottom sheet toggles between a peek (map in full view) and the list; a detail view
+  // expands it on its own.
   $("#handle").addEventListener("click", () => {
     const m = $("#v-map").classList;
-    if (m.contains("collapsed")) m.remove("collapsed");
-    else if (m.contains("full")) { m.remove("full"); m.add("collapsed"); }
-    else m.add("full");
+    m.remove("full");
+    m.toggle("collapsed");
   });
 
   function setPos(lat, lon, acc, manual, approx) {
@@ -929,7 +929,7 @@
       renderEdits(er.pending || []);
       const ul = $("#rv-list"); ul.replaceChildren(); R.layer.clearLayers(); R.markers = {};
       setReviewBadge(r.pending.length + (er.pending || []).length);
-      if (!r.pending.length) ul.append(el("li", { class: "rv-empty" }, icon("circle-check"), el("p", null, "Nothing waiting. New Telegram registrations will appear here.")));
+      if (!r.pending.length) ul.append(el("li", { class: "rv-empty" }, icon("circle-check"), el("p", null, "Nothing waiting. Telegram registrations and students missing a location will appear here.")));
       for (const st of r.pending) {
         if (st.lat !== null && st.lat !== undefined) {
           const m = L.marker([st.lat, st.lon], { icon: pinIcon(st, false, false) }).addTo(R.layer);
@@ -941,19 +941,25 @@
           try { await api("POST", `/api/review/${st.id}`, { approve, reason: reason.value }); toast(approve ? "Approved" : "Returned to the student"); loadReview(); }
           catch (e) { toast(e.message); loadReview(); }
         };
+        const noLoc = st.lat === null || st.lat === undefined;
         ul.append(el("li", { class: "rv-card", id: "rv-" + st.id, onclick: (e) => { if (!e.target.closest("button,input,a")) selectReview(st.id); } },
           el("div", { class: "top" }, avatar(cleanName(st.full_name), "", facColor(st.faculty)),
             el("div", { class: "grow" }, el("b", null, st.full_name), el("div", { class: "fac" }, facDot(st.faculty), [st.faculty, st.field, st.group_name].filter(Boolean).join(" · "))),
             el("small", { class: "muted" }, relTime(st.submitted_at || 0))),
+          st.needs_review ? el("div", { class: "rv-flag" }, icon("map-pin"), st.review_reason || "Needs a location") : null,
           el("dl", null,
             el("dt", null, "Student ID"), el("dd", null, st.student_no),
             el("dt", null, "Phone"), el("dd", null, st.phone ? el("a", { href: "tel:" + st.phone }, st.phone) : "—"),
             el("dt", null, "Address"), el("dd", null, st.address || "—"),
-            el("dt", null, "Location"), el("dd", null, st.lat === null || st.lat === undefined ? "—" : "Pin on the map")),
+            el("dt", null, "Location"), el("dd", null, noLoc ? "—" : "Pin on the map")),
           reason,
-          el("div", { class: "row" },
+          el("div", { class: "row" }, ...(st.needs_review ? [
+            ME && ME.role === "admin" ? el("button", { class: "btn primary sm", type: "button", onclick: () => editStudent(st) }, icon("map-pin"), "Add location") : null,
+            el("button", { class: "btn sm", type: "button", onclick: () => decide(true) }, icon("check"), "Mark as checked"),
+          ].filter(Boolean) : [
             el("button", { class: "btn primary sm", type: "button", onclick: () => decide(true) }, icon("check"), "Approve"),
-            el("button", { class: "btn sm", type: "button", onclick: () => decide(false) }, icon("x"), "Return to student"))));
+            el("button", { class: "btn sm", type: "button", onclick: () => decide(false) }, icon("x"), "Return to student"),
+          ]))));
       }
       const pts = r.pending.filter((x) => x.lat !== null && x.lat !== undefined).map((x) => [x.lat, x.lon]);
       if (pts.length) R.map.fitBounds(pts, { padding: [40, 40], maxZoom: 16 }); else R.map.setView(CENTRE, 13);
@@ -1392,10 +1398,10 @@
       }
       const r = await api("POST", "/api/admin/import", { filename: file.name, rows });
       if (built) {
-        const placed = Math.min(built.people, built.withCoords + (r.resolved || 0));
-        const missing = built.people - placed;
+        const flagged = r.flagged || 0;
+        const placed = built.people - flagged;
         note = `Placed ${placed} of ${built.people} student locations from the QR codes` +
-          (missing > 0 ? ` · ${missing} still need a pin by hand` : "") + ".";
+          (flagged > 0 ? ` · ${flagged} sent to the check queue to place by hand` : "") + ".";
       }
       out.replaceChildren(...[
         el("b", null, `${r.added} added · ${r.updated} updated · ${r.error_count} with problems`),
