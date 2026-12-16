@@ -620,11 +620,13 @@
   };
   function clearRoute() { for (const k of ["route", "routeCase"]) if (N[k]) { N[k].remove(); N[k] = null; } }
   function drawRoute() {
-    const s = N.current, ok = s && N.pos && !N.pos.approx && s.lat !== null && s.lat !== undefined;
-    if (!ok) { clearRoute(); return; }
-    // When guiding is on and we have a real street path, draw that bold and blue; else a direct dashed line.
+    // The route follows its own target, not whichever student card is open, so the line stays
+    // while guiding even if you go back to the list.
     const road = N.routeActive && N.routeCoords && N.routeCoords.length > 1;
-    const pts = road ? N.routeCoords : [[N.pos.lat, N.pos.lon], [s.lat, s.lon]];
+    const tgt = N.routeActive ? N.routeTarget : N.current;
+    const haveEnds = N.pos && !N.pos.approx && tgt && tgt.lat !== null && tgt.lat !== undefined;
+    if (!road && !haveEnds) { clearRoute(); return; }
+    const pts = road ? N.routeCoords : [[N.pos.lat, N.pos.lon], [tgt.lat, tgt.lon]];
     if (road) {
       if (!N.routeCase) N.routeCase = L.polyline(pts, { color: "#15307a", weight: 12, opacity: .55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(N.map);
       else N.routeCase.setLatLngs(pts);
@@ -635,7 +637,7 @@
     N.routeCase && N.routeCase.bringToFront && N.routeCase.bringToFront();
     N.route.bringToFront && N.route.bringToFront();
     // Recompute the street path as you move far enough along it.
-    if (N.routeActive && N.routeFrom && !N.routeBusy && metersBetween(N.pos.lat, N.pos.lon, N.routeFrom.lat, N.routeFrom.lon) > 45 && Date.now() - (N.routeAt || 0) > 8000) requestRoute({});
+    if (N.routeActive && N.routeFrom && N.pos && !N.routeBusy && metersBetween(N.pos.lat, N.pos.lon, N.routeFrom.lat, N.routeFrom.lon) > 45 && Date.now() - (N.routeAt || 0) > 8000) requestRoute({});
   }
   // Update the turn banner: pick the maneuver being approached and show it with the distance to it.
   function updateNavBar() {
@@ -679,7 +681,8 @@
     el.style.transform = "rotate(" + (-N.heading).toFixed(1) + "deg)";
   }
   async function requestRoute(opts) {
-    const s = N.current; if (!s || !N.pos || N.pos.approx || s.lat == null) return;
+    const s = N.routeTarget || N.current; if (!s || !N.pos || N.pos.approx || s.lat == null) return;
+    N.routeTarget = s;
     N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now(); N.follow = true;
     N.routeFrom = { lat: N.pos.lat, lon: N.pos.lon };
     const bar = $("#routebar"); if (bar) bar.hidden = false;
@@ -696,7 +699,7 @@
     if (opts && opts.fit && N.routeCoords) N.map.fitBounds(N.routeCoords, { padding: [70, 70], maxZoom: 17, animate: true });
   }
   function stopRoute() {
-    N.routeActive = false; N.routeCoords = null; N.routeSteps = null; N.routeFrom = null; N.follow = false;
+    N.routeActive = false; N.routeCoords = null; N.routeSteps = null; N.routeFrom = null; N.routeTarget = null; N.follow = false;
     clearRoute(); const b = $("#routebar"); if (b) b.hidden = true;
     const el = $("#map"); if (el && el.classList.contains("rotated")) { el.classList.remove("rotated"); el.style.transform = ""; N.map.invalidateSize(false); }
   }
@@ -838,6 +841,7 @@
     if (N.pos && !N.pos.approx) {
       N.userMoved = true;
       if (mobile()) { $("#v-map").classList.remove("full"); $("#v-map").classList.add("collapsed"); } // drop the sheet so the route is visible
+      N.routeTarget = s;
       requestRoute({ fit: true });
     } else {
       N.map.setView([s.lat, s.lon], 16, { animate: true });
