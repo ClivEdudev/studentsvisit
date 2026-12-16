@@ -1435,24 +1435,37 @@
     // blank with nothing logged. The renderer falls back to a bundled pure-JS gzip
     // decoder whenever the native one is absent, so hide the native one to force it.
     try { globalThis.DecompressionStream = undefined; } catch (_) {}
-    // Wrap tile fetches so a failed or hung request becomes a visible error instead of a
-    // silent blank map (the error listeners below only catch requests that actually reject).
+    // iOS WebKit (Telegram's in-app webview) mishandles HTTP Range requests on cached
+    // assets, so the renderer's per-tile range reads of the map file silently fail. Fetch
+    // the whole file once and answer every range read from an in-memory copy, so tile
+    // reads never touch the network again. The browser HTTP cache keeps the one download.
     try {
       const of = window.fetch.bind(window);
+      let bufP = null;
+      const loadBuf = () => {
+        if (!bufP) bufP = of("/map.pmtiles", { credentials: "same-origin" }).then(async (r) => {
+          if (!r.ok) throw new Error("map file HTTP " + r.status);
+          return new Uint8Array(await r.arrayBuffer());
+        }).catch((e) => { bufP = null; if (!MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: " + (e && e.message || e); try { showNomap(); } catch (_) {} } throw e; });
+        return bufP;
+      };
       window.fetch = function (input, init) {
         const url = (typeof input === "string" ? input : (input && input.url)) || "";
-        if (!/map\.pmtiles/.test(url)) return of(input, init);
-        const live = of(input, init);
-        let timer;
-        const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("tile request timed out")), 12000); });
-        return Promise.race([live, guard]).then((r) => {
-          clearTimeout(timer);
-          if (!r.ok && r.status !== 206 && !MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: HTTP " + r.status; try { showNomap(); } catch (_) {} }
-          return r;
-        }).catch((e) => {
-          clearTimeout(timer);
-          if (!MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: " + (e && e.message || e); try { showNomap(); } catch (_) {} }
-          throw e;
+        const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+        if (method !== "GET" || !/map\.pmtiles(\?|$)/.test(url)) return of(input, init);
+        let range = "";
+        try {
+          const h = (init && init.headers) || (input && input.headers);
+          range = h ? (h.get ? h.get("range") : new Headers(h).get("range")) || "" : "";
+        } catch (_) {}
+        return loadBuf().then((buf) => {
+          let start = 0, end = buf.length - 1, status = 200, partial = false;
+          const mm = /bytes=(\d+)-(\d*)/.exec(range);
+          if (mm) { start = +mm[1]; end = mm[2] ? Math.min(+mm[2], buf.length - 1) : buf.length - 1; status = 206; partial = true; }
+          const slice = buf.slice(start, end + 1);
+          const headers = { "content-type": "application/octet-stream", "content-length": String(slice.length), "accept-ranges": "bytes" };
+          if (partial) headers["content-range"] = "bytes " + start + "-" + end + "/" + buf.length;
+          return new Response(slice, { status, headers });
         });
       };
     } catch (_) {}
