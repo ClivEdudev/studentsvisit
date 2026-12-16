@@ -759,7 +759,12 @@
       $("#d-go").onclick = () => showTheWay(d);
       $("#d-address").textContent = d.address || "—";
       $("#d-phone").textContent = d.phone || "—";
-      $("#d-notes").textContent = d.notes || "—";
+      // Roster details — each row hides itself when the student has no value for it.
+      for (const k of ["residence", "course", "tutor", "professor", "landlord", "housing", "notes"]) {
+        const v = d[k]; const cell = $("#d-" + k), row = $("#d-row-" + k);
+        if (cell) cell.textContent = v || "—";
+        if (row) show(row, !!v);
+      }
       const call = $("#d-call");
       if (d.phone) call.href = "tel:" + d.phone.replace(/[^+\d]/g, ""); else call.removeAttribute("href");
       $("#d-copy").onclick = async () => {
@@ -1138,7 +1143,7 @@
     A.editing = s;
     const f = $("#f-student"); f.reset();
     $("#ed-title").textContent = s ? "Edit student" : "Add student";
-    for (const k of ["student_no", "full_name", "faculty", "field", "group_name", "phone", "address", "lat", "lon", "notes"])
+    for (const k of ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon", "notes"])
       f[k].value = s && s[k] !== null && s[k] !== undefined ? s[k] : "";
     $("#faculty-list").replaceChildren(...[...new Set(A.facs || [])].map((x) => el("option", { value: x })));
     f.student_no.readOnly = !!s;
@@ -1166,7 +1171,7 @@
   $("#f-student").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target, body = {};
-    for (const k of ["student_no", "full_name", "faculty", "field", "group_name", "phone", "address", "lat", "lon", "notes"]) body[k] = f[k].value;
+    for (const k of ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon", "notes"]) body[k] = f[k].value;
     try {
       const r = await api("POST", "/api/admin/students", body);
       toast(r.result === "added" ? "Student added" : "Changes saved"); openDrawer(false); loadStudents();
@@ -1185,10 +1190,22 @@
       toast("Student deleted"); openDrawer(false); loadStudents();
     } catch (e) { toast(e.message); }
   });
-  $("#b-export").addEventListener("click", () => { location.href = "/api/admin/export"; });
+  $("#b-export").addEventListener("click", async () => {
+    const b = $("#b-export"); if (b.dataset.busy) return; b.dataset.busy = "1";
+    try {
+      const r = await fetch("/api/admin/export", { credentials: "same-origin" });
+      if (!r.ok) throw new Error("Export failed (" + r.status + ")");
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: "ijara_talabalari.xlsx" });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) { toast(e.message || "Couldn't export"); }
+    finally { b.dataset.busy = ""; }
+  });
 
   $("#b-template").addEventListener("click", () => {
-    const csv = "﻿student_no,full_name,faculty,field,group_name,phone,address,lat,lon,notes\nST-001,Karimov Aziz,Transport and logistics,Logistics,TL-21,+998 90 123 45 67,\"Bobur shoh ko'chasi, 54\",40.78361,72.34452,\n";
+    const csv = "﻿student_no,full_name,residence,faculty,field,group_name,course,phone,tutor,professor,address,landlord,housing,lat,lon,notes\nST-001,Karimov Aziz,\"Andijon viloyati, Paxtaobod tumani\",Transport and logistics,Logistics,TL-21,1,+998 90 123 45 67,Alijonov Ismoiljon,Prof. Soliyev +998901112233,\"Bobur shoh ko'chasi, 54\",Dadaxonov Nasriddin +998907738383,ko'p qavatli,40.78361,72.34452,\n";
     const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "students-template.csv" });
     document.body.append(a); a.click(); a.remove();
   });

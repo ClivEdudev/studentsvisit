@@ -10,9 +10,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
-<link rel="stylesheet" href="/static/app.css?v=20261216c">
-<script src="/static/theme.js?v=20261216c"></script>
-<script src="/static/tg.js?v=20261216c"></script>
+<link rel="stylesheet" href="/static/app.css?v=20261216d">
+<script src="/static/theme.js?v=20261216d"></script>
+<script src="/static/tg.js?v=20261216d"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -173,9 +173,15 @@
         <button class="btn" id="d-copy"><svg><use href="/static/icons.svg#i-house"/></svg>Copy address</button>
       </div>
       <dl class="facts">
-        <div><dt>Address</dt><dd id="d-address"></dd></div>
+        <div><dt>Rental address</dt><dd id="d-address"></dd></div>
+        <div id="d-row-residence"><dt>Permanent residence</dt><dd id="d-residence"></dd></div>
+        <div id="d-row-course"><dt>Course</dt><dd id="d-course"></dd></div>
         <div><dt>Phone</dt><dd id="d-phone"></dd></div>
-        <div><dt>Notes</dt><dd id="d-notes"></dd></div>
+        <div id="d-row-tutor"><dt>Tutor</dt><dd id="d-tutor"></dd></div>
+        <div id="d-row-professor"><dt>Professor</dt><dd id="d-professor"></dd></div>
+        <div id="d-row-landlord"><dt>Landlord</dt><dd id="d-landlord"></dd></div>
+        <div id="d-row-housing"><dt>Housing</dt><dd id="d-housing"></dd></div>
+        <div id="d-row-notes"><dt>Notes</dt><dd id="d-notes"></dd></div>
       </dl>
       <form id="f-visit" class="visit">
         <div class="rate">
@@ -362,9 +368,16 @@
         <label class="field"><span>Faculty</span><input name="faculty" list="faculty-list" placeholder="Transport and logistics"></label>
         <label class="field"><span>Field</span><input name="field" placeholder="Logistics"></label>
         <datalist id="faculty-list"></datalist>
+        <label class="field"><span>Course</span><input name="course" inputmode="numeric" placeholder="1"></label>
         <label class="field wide"><span>Full name</span><input name="full_name" required></label>
+        <label class="field wide"><span>Permanent residence</span><input name="residence" placeholder="Andijon viloyati, Paxtaobod tumani"></label>
         <label class="field"><span>Phone</span><input name="phone" inputmode="tel"></label>
-        <label class="field wide"><span>Address</span><input name="address"></label>
+        <label class="field"><span>Tutor</span><input name="tutor"></label>
+        <label class="field wide"><span>Assigned professor &amp; phone</span><input name="professor"></label>
+        <label class="field wide"><span>Rental address (MFY)</span><input name="address"></label>
+        <label class="field wide"><span>Landlord &amp; phone</span><input name="landlord"></label>
+        <label class="field"><span>Housing type</span><input name="housing" list="housing-list" placeholder="ko‘p qavatli / xovli"></label>
+        <datalist id="housing-list"><option value="ko‘p qavatli"></option><option value="xovli"></option></datalist>
       </div>
       <div class="field"><span>Home location <small class="muted">· click the map to place it</small></span></div>
       <div id="edmap" class="edmap"></div>
@@ -438,7 +451,7 @@
 
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
-<script src="/static/i18n.js?v=20261216c"></script>
-<script src="/static/app.js?v=20261216c"></script>
+<script src="/static/i18n.js?v=20261216d"></script>
+<script src="/static/app.js?v=20261216d"></script>
 </body>
 </html>
