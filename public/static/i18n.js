@@ -585,6 +585,40 @@
     "Username: 3–40 letters, digits, dots or underscores": "Foydalanuvchi nomi: 3–40 ta harf, raqam, nuqta yoki pastki chiziq",
     "That username is taken": "Bu foydalanuvchi nomi band",
     "You can't do that to your own account": "Buni o'z hisobingizga qila olmaysiz",
+    "You can't change your own role": "O'z lavozimingizni o'zgartira olmaysiz",
+    // Roles & staff accounts
+    "Covers": "Mas'ul",
+    "Responsible for faculties": "Mas'ul fakultetlar",
+    "Energy, Construction": "Energetika, Qurilish",
+    "Every student": "Barcha talabalar",
+    "You can see every group.": "Siz barcha guruhlarni ko'rasiz.",
+    "Your faculties are set under Staff accounts.": "Fakultetlaringiz Xodimlar hisoblari bo'limida belgilanadi.",
+    "Rektor sees every student and the whole-institute leaderboard. A dean or responsible person covers their faculties. A tutor covers their groups — and any student whose roster lists them as tutor is added to them automatically on import.":
+      "Rektor barcha talabalarni va institut bo'yicha reytingni ko'radi. Dekan yoki mas'ul shaxs o'z fakultetlariga mas'ul. Tyutor o'z guruhlariga mas'ul — ro'yxatda tyutor sifatida ko'rsatilgan har bir talaba import vaqtida unga avtomatik biriktiriladi.",
+    // Leaderboard
+    "Institute leaderboard": "Institut reytingi",
+    "Ranked by verified visits — a visit counts only with a photo, a star rating and a note. Rektor, deans and tutors all appear.":
+      "Tasdiqlangan tashriflar bo'yicha — tashrif faqat foto, baho va izoh bilan hisobga olinadi. Rektor, dekanlar va tyutorlar birga ko'rsatiladi.",
+    "No staff yet.": "Hali xodimlar yo'q.",
+    "verified": "tasdiqlangan",
+    // Me-section abilities
+    "What you can do": "Nimalar qila olasiz",
+    "See students near you on the map and open any student's card": "Xaritada yaqiningizdagi talabalarni ko'rish va istalgan talaba kartasini ochish",
+    "Log a visit with a star rating, a note and proof photos": "Tashrifni baho, izoh va dalil rasmlari bilan qayd etish",
+    "Get walking or driving directions to a student's home": "Talaba uyiga piyoda yoki avtomobilda yo'nalish olish",
+    "See every student in the whole institute": "Butun institutdagi barcha talabalarni ko'rish",
+    "Admin panel: import the roster, add staff and set faculties/groups, settings and the activity log":
+      "Admin panel: ro'yxatni import qilish, xodim qo'shish va fakultet/guruh belgilash, sozlamalar va faoliyat jurnali",
+    "The institute leaderboard — who has made the most verified visits, deans and rektor included":
+      "Institut reytingi — kim ko'proq tasdiqlangan tashrif qilgan, dekanlar va rektor bilan birga",
+    "See every student in your faculties": "O'z fakultetlaringizdagi barcha talabalarni ko'rish",
+    "Check Telegram registrations and location fixes for your faculties": "Fakultetlaringiz bo'yicha Telegram ro'yxatlari va lokatsiya tuzatishlarini tekshirish",
+    "See and check the students in your groups": "Guruhlaringizdagi talabalarni ko'rish va tekshirish",
+    "Approve or return Telegram self-registrations from your groups": "Guruhlaringizdan Telegram ro'yxatlarini tasdiqlash yoki qaytarish",
+    "A visit joins the leaderboard only when it has a photo, a star rating and a note — so the ranking reflects real home checks.":
+      "Tashrif reytingga faqat foto, baho va izoh bo'lgandagina qo'shiladi — shuning uchun reyting haqiqiy uy tekshiruvlarini aks ettiradi.",
+    "To count on the institute leaderboard, add a photo, a star rating and a note to each visit.":
+      "Institut reytingida hisobga olinishi uchun har bir tashrifga foto, baho va izoh qo'shing.",
   };
 
   // Text built from pieces at run time.
@@ -640,6 +674,11 @@
     [/^\+(\d+) more$/, "+$1 ta"],
     [/^(\d+) selected$/, "$1 ta tanlandi"],
     [/^(.+): (\d+) added, (\d+) updated, (\d+) errors$/, "$1: $2 ta qo'shildi, $3 ta yangilandi, $4 ta xato"],
+    [/^(\d+) logged$/, "$1 ta qayd"],
+    [/^(\d+) verified · (\d+) logged in total$/, "$1 tasi tasdiqlangan · jami $2 ta qayd"],
+    [/^Distributed to tutors by name: (\d+) of (\d+) named tutors have an account — add the rest under Staff accounts and their students appear automatically\.$/,
+      "Tyutorlarga ism bo'yicha taqsimlandi: $2 tadan $1 ta tyutorning hisobi bor — qolganlarini Xodimlar hisoblari bo'limida qo'shing, ularning talabalari avtomatik ko'rinadi."],
+    [/^Distributed to tutors by name: (\d+) of (\d+) named tutors have an account\.$/, "Tyutorlarga ism bo'yicha taqsimlandi: $2 tadan $1 ta tyutorning hisobi bor."],
   ];
 
   function tr(s) {

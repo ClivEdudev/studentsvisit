@@ -10,9 +10,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
-<link rel="stylesheet" href="/static/app.css?v=20261216o">
-<script src="/static/theme.js?v=20261216o"></script>
-<script src="/static/tg.js?v=20261216o"></script>
+<link rel="stylesheet" href="/static/app.css?v=20261216p">
+<script src="/static/theme.js?v=20261216p"></script>
+<script src="/static/tg.js?v=20261216p"></script>
 </head>
 <body>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -251,6 +251,11 @@
         <div class="stat"><span class="ic green"><svg><use href="/static/icons.svg#i-circle-check"/></svg></span><b id="o-week">–</b><small>Visits in the last 7 days</small></div>
         <div class="stat"><span class="ic violet"><svg><use href="/static/icons.svg#i-key-round"/></svg></span><b id="o-staff">–</b><small>Active staff accounts</small></div>
       </div>
+      <section class="box" id="o-leaderboard-box">
+        <div class="row between"><h3>Institute leaderboard</h3><span class="muted fine" id="o-lead-sub"></span></div>
+        <p class="muted fine">Ranked by verified visits — a visit counts only with a photo, a star rating and a note. Rektor, deans and tutors all appear.</p>
+        <ul id="o-leaderboard" class="tutor-board"></ul>
+      </section>
       <div class="two">
         <div class="box">
           <h3>Coverage</h3>
@@ -311,13 +316,16 @@
       <form id="f-user" class="box inline-form">
         <label class="field"><span>Full name</span><input name="full_name" placeholder="Aziz Karimov" required></label>
         <label class="field"><span>Telegram ID</span><input name="tg_id" placeholder="123456789" inputmode="numeric" required autocapitalize="none"></label>
-        <label class="field narrow"><span>Role</span><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></label>
-        <label class="field"><span>Tutor of groups <small class="muted">(optional)</small></span><input name="groups" placeholder="TL-21, TL-22" autocapitalize="characters"></label>
+        <label class="field narrow"><span>Role</span><select name="role" id="uf-role" class="notranslate">
+          <option value="tyutor">Tyutor</option><option value="dekan">Dekan</option><option value="masul">Mas'ul shaxs</option><option value="rektor">Rektor</option></select></label>
+        <label class="field" id="uf-groups-f"><span>Tutor of groups <small class="muted">(optional)</small></span><input name="groups" placeholder="TL-21, TL-22" autocapitalize="characters"></label>
+        <label class="field hidden" id="uf-faculties-f"><span>Responsible for faculties</span><input name="faculties" placeholder="Energy, Construction"></label>
         <button class="btn primary" type="submit"><svg><use href="/static/icons.svg#i-user-plus"/></svg>Add staff</button>
       </form>
+      <p class="muted fine">Rektor sees every student and the whole-institute leaderboard. A dean or responsible person covers their faculties. A tutor covers their groups — and any student whose roster lists them as tutor is added to them automatically on import.</p>
       <div id="u-msg" class="callout hidden"></div>
       <div class="tablewrap"><table class="grid"><thead><tr>
-        <th>Person</th><th>Role</th><th>Tutor of</th><th>Telegram ID</th><th>Status</th><th></th>
+        <th>Person</th><th>Role</th><th>Covers</th><th>Telegram ID</th><th>Status</th><th></th>
       </tr></thead><tbody id="u-rows"></tbody></table></div>
     </section>
 
@@ -428,6 +436,11 @@
     <dl id="pf-details" class="pf-dl"></dl>
   </section>
 
+  <section class="box" id="pf-role-box">
+    <div class="row between"><h3>What you can do</h3><span class="role-badge notranslate" id="pf-role-badge"></span></div>
+    <ul id="pf-abilities" class="abilities"></ul>
+  </section>
+
   <section class="box" id="pf-orders-box">
     <h3>My visit orders</h3>
     <ul id="pf-orders" class="ord-list"></ul>
@@ -464,7 +477,7 @@
 
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/protomaps-leaflet.js"></script>
-<script src="/static/i18n.js?v=20261216o"></script>
-<script src="/static/app.js?v=20261216o"></script>
+<script src="/static/i18n.js?v=20261216p"></script>
+<script src="/static/app.js?v=20261216p"></script>
 </body>
 </html>

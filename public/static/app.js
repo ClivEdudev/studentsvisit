@@ -102,6 +102,13 @@
     return a;
   }
 
+  // Roles. "admin"/"staff" are the old names kept working as rektor/tyutor.
+  const ROLE_LABEL = { rektor: "Rektor", admin: "Rektor", dekan: "Dekan", masul: "Mas'ul shaxs", tyutor: "Tyutor", staff: "Tyutor" };
+  const roleLabel = (r) => ROLE_LABEL[r] || "Tyutor";
+  const amAdmin = () => !!ME && (ME.role === "admin" || ME.role === "rektor");   // rektor runs the institute
+  const amDean = () => !!ME && (ME.role === "dekan" || ME.role === "masul");
+  const roleIsAdmin = (r) => r === "admin" || r === "rektor";
+
   let ME = null, HAS_MAP = false, MAP_DIAG = "", MAP_TILE_ERR = "";
   // Capture the native gzip/deflate decoder now: the map code hides the global one to force
   // the renderer's pure-JS fallback, but the .xlsx importer still needs it to unzip files.
@@ -184,11 +191,39 @@
     try { await navigator.clipboard.writeText(id); toast("ID copied"); } catch (_) { prompt("Your Telegram ID:", id); }
   });
 
+  // What each role can do, shown in the "Me" tab so everyone knows their own powers.
+  function renderAbilities() {
+    $("#pf-role-badge").textContent = roleLabel(ME.role);
+    const common = [
+      ["map-pin", "See students near you on the map and open any student's card"],
+      ["circle-check", "Log a visit with a star rating, a note and proof photos"],
+      ["navigation-2", "Get walking or driving directions to a student's home"],
+    ];
+    const extra = amAdmin() ? [
+      ["school", "See every student in the whole institute"],
+      ["shield-check", "Admin panel: import the roster, add staff and set faculties/groups, settings and the activity log"],
+      ["users", "The institute leaderboard — who has made the most verified visits, deans and rektor included"],
+    ] : amDean() ? [
+      ["school", "See every student in your faculties"],
+      ["check", "Check Telegram registrations and location fixes for your faculties"],
+    ] : [
+      ["users", "See and check the students in your groups"],
+      ["check", "Approve or return Telegram self-registrations from your groups"],
+    ];
+    const note = amAdmin()
+      ? "A visit joins the leaderboard only when it has a photo, a star rating and a note — so the ranking reflects real home checks."
+      : "To count on the institute leaderboard, add a photo, a star rating and a note to each visit.";
+    const ul = $("#pf-abilities"); ul.replaceChildren();
+    for (const [ic, t] of [...common, ...extra]) ul.append(el("li", null, el("span", { class: "ab-ic" }, icon(ic)), el("span", null, t)));
+    ul.append(el("li", { class: "ab-note" }, icon("star-fill"), el("span", null, note)));
+  }
+
   const PF = { students: [], period: "30" };
   function initProfile() {
     show($("#v-profile"));
     $("#pf-name").textContent = ME.full_name || ME.username;
-    $("#pf-role").textContent = ME.role === "admin" ? "Administrator" : "Staff";
+    $("#pf-role").textContent = roleLabel(ME.role);
+    renderAbilities();
     const lang = (window.SV_I18N && window.SV_I18N.lang) || "uz";
     $("#pf-lang").value = lang;
     $("#pf-lang").addEventListener("change", () => window.SV_I18N.set($("#pf-lang").value));
@@ -202,7 +237,7 @@
     const dl = $("#pf-details");
     dl.replaceChildren(
       el("dt", null, "Full name"), el("dd", { class: "notranslate" }, ME.full_name || "—"),
-      el("dt", null, "Role"), el("dd", null, ME.role === "admin" ? "Administrator" : "Staff"),
+      el("dt", null, "Role"), el("dd", { class: "notranslate" }, roleLabel(ME.role)),
       el("dt", null, "Telegram ID"), el("dd", null, el("code", { class: "notranslate" }, String(ME.tg_id || "—"))));
     $$("#pf-period button").forEach((b) => b.addEventListener("click", () => {
       $$("#pf-period button").forEach((x) => x.classList.toggle("on", x === b)); PF.period = b.dataset.p; loadProfile();
@@ -216,7 +251,7 @@
       const r = await api("GET", "/api/me/profile?period=" + PF.period);
       PF.students = r.students;
       const g = $("#pf-groups"); g.replaceChildren();
-      if (!r.groups.length) g.append(el("li", { class: "muted" }, ME.role === "admin" ? "You can see every group." : "No groups yet."));
+      if (!r.groups.length) g.append(el("li", { class: "muted" }, amAdmin() ? "You can see every group." : amDean() ? "Your faculties are set under Staff accounts." : "No groups yet."));
       for (const x of r.groups) g.append(el("li", null, el("span", { class: "gname" }, icon("users"), x.name), el("b", null, x.count)));
       const v = $("#pf-visits"); v.replaceChildren();
       $("#pf-vh").textContent = `Students I visited · ${r.distinct_visited}`;
@@ -301,7 +336,7 @@
     const groups = (u.groups || []).map((g) => g.toUpperCase().replace(/\s+/g, ""));
     try {
       const r = await api("GET", "/api/admin/students");
-      ORD.tutorStudents = (r.students || []).filter((s) => u.role === "admin" || groups.includes(String(s.group_name || "").toUpperCase().replace(/\s+/g, "")));
+      ORD.tutorStudents = (r.students || []).filter((s) => roleIsAdmin(u.role) || groups.includes(String(s.group_name || "").toUpperCase().replace(/\s+/g, "")));
     } catch (_) {}
     renderPick();
   }
@@ -390,6 +425,12 @@
       N.layer = L.layerGroup().addTo(N.map);
       N.map.on("click", (e) => { if (N.pick) setPos(e.latlng.lat, e.latlng.lng, 0, true); });
       N.map.on("zoomend moveend", () => layoutPins());
+      // Touches that start on the sheet or the floating controls must not drag the map behind them.
+      ["panel", "routebar", "legend", "lochelp", "maploading"].forEach((id) => {
+        const e = document.getElementById(id);
+        if (e) { L.DomEvent.disableClickPropagation(e); L.DomEvent.disableScrollPropagation(e); }
+      });
+      const fabs = document.querySelector("#v-map .fabs"); if (fabs) L.DomEvent.disableClickPropagation(fabs);
       const userMoved = () => { N.userMoved = true; };
       N.map.on("dragstart", userMoved);
       N.map.getContainer().addEventListener("wheel", userMoved, { passive: true });
@@ -669,7 +710,7 @@
   function navTick() {
     if (!N.routeActive) return;
     updateNavBar();
-    if (N.follow && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: true, duration: .5 });
+    if (N.follow && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: false });
     rotateMap();
   }
   function rotateMap() {
@@ -701,7 +742,9 @@
     } catch (_) { N.routeCoords = null; N.routeSteps = null; N.routeFallback = true; N.routeDur = null; N.routeDist = metersBetween(N.pos.lat, N.pos.lon, s.lat, s.lon); }
     N.routeBusy = false;
     drawRoute(); updateNavBar();
-    if (opts && opts.fit && N.routeCoords) N.map.fitBounds(N.routeCoords, { padding: [70, 70], maxZoom: 17, animate: true });
+    // Start guidance centred on the user's own pin (like a car navigator), not on the
+    // midpoint of the route — follow mode then keeps them centred as they move.
+    if (opts && opts.fit && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 17), { animate: true });
   }
   function stopRoute() {
     N.routeActive = false; N.routeCoords = null; N.routeSteps = null; N.routeFrom = null; N.routeTarget = null; N.follow = false;
@@ -712,7 +755,9 @@
   // Precise, real-world directing: a compass heading (where the phone points) turns the card's
   // arrow so it aims at the student's home as you turn. Without a compass it falls back to the
   // geographic bearing, which already matches the north-up map.
+  let _orientAt = 0;
   function onOrient(e) {
+    const t = Date.now(); if (t - _orientAt < 120) return; _orientAt = t;   // Android fires this ~60×/s — throttle to spare the CPU
     let h = e.webkitCompassHeading != null ? e.webkitCompassHeading
       : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
     if (h != null && isFinite(h)) { N.heading = h; updateArrow(); if (N.routeActive) rotateMap(); }
@@ -762,6 +807,9 @@
   // never pile up: nearest students (and the selected one) get cards first; any card that would
   // overlap one already placed becomes an avatar. Zooming in spreads them out and reveals more.
   function layoutPins() {
+    // While guiding and following the user, the map re-centres on every GPS tick; skip the costly
+    // per-pin overlap test then (it's the main source of lag on Android) and just keep the route drawn.
+    if (N.routeActive && N.follow) { drawRoute(); return; }
     const zoomedOut = miniZoom(), placed = [];
     const hit = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
     const order = [...N.list].sort((a, b) => ((N.current && b.id === N.current.id) - (N.current && a.id === N.current.id)) || a.distance - b.distance);
@@ -1078,7 +1126,7 @@
             el("dt", null, "Location"), el("dd", null, noLoc ? "—" : "Pin on the map")),
           reason,
           el("div", { class: "row" }, ...(st.needs_review ? [
-            ME && ME.role === "admin" ? el("button", { class: "btn primary sm", type: "button", onclick: () => editStudent(st) }, icon("map-pin"), "Add location") : null,
+            amAdmin() ? el("button", { class: "btn primary sm", type: "button", onclick: () => editStudent(st) }, icon("map-pin"), "Add location") : null,
             el("button", { class: "btn sm", type: "button", onclick: () => decide(true) }, icon("check"), "Mark as checked"),
           ].filter(Boolean) : [
             el("button", { class: "btn primary sm", type: "button", onclick: () => decide(true) }, icon("check"), "Approve"),
@@ -1243,6 +1291,8 @@
       requestAnimationFrame(() => { $("#o-bar").style.width = pct + "%"; $("#o-bar2").style.width = vpct + "%"; });
       $("#o-cov").textContent = `${placed} of ${r.students} students have a home location (${pct}%).`;
       $("#o-cov2").textContent = `${r.visited} of ${r.students} students (${vpct}%).`;
+      renderLeaderboard($("#o-leaderboard"), r, 50);
+      $("#o-lead-sub").textContent = `${r.qualified_total || 0} verified · ${r.visits_total || 0} logged in total`;
       const ul = $("#o-recent"); ul.replaceChildren();
       if (!r.recent.length) ul.append(el("li", { class: "muted" }, "Nothing yet"));
       for (const a of r.recent) ul.append(el("li", null, el("span", { class: "dot " + actionDot(a.action) }),
@@ -1528,21 +1578,33 @@
         note = `Placed ${placed} of ${built.people} student locations from the QR codes` +
           (flagged > 0 ? ` · ${flagged} sent to the check queue to place by hand` : "") + ".";
       }
+      let tutorNote = null;
+      if (r.tutors_total) {
+        tutorNote = `Distributed to tutors by name: ${r.tutors_matched} of ${r.tutors_total} named tutors have an account` +
+          (r.tutors_matched < r.tutors_total ? " — add the rest under Staff accounts and their students appear automatically." : ".");
+      }
       out.replaceChildren(...[
         el("b", null, `${r.added} added · ${r.updated} updated · ${r.error_count} with problems`),
         note ? el("p", { class: "muted fine" }, note) : null,
+        tutorNote ? el("p", { class: "muted fine" }, icon("users"), " " + tutorNote) : null,
         r.errors.length ? el("ul", null, r.errors.map((x) => el("li", null, x))) : null].filter(Boolean));
       show(out); toast("Import finished"); loadStudents();
     } catch (e) { out.replaceChildren(el("span", { class: "err" }, e.message || "Couldn't read that file. Use .xlsx or .csv.")); show(out); }
     finally { btn.dataset.busy = ""; }
   });
 
+  // Show the groups field for a tutor, the faculties field for a dean/responsible person.
+  function syncRoleFields() {
+    const r = $("#uf-role").value, dean = r === "dekan" || r === "masul";
+    show($("#uf-groups-f"), r === "tyutor"); show($("#uf-faculties-f"), dean);
+  }
+  $("#uf-role").addEventListener("change", syncRoleFields); syncRoleFields();
   $("#f-user").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target;
     try {
-      await api("POST", "/api/admin/users", { full_name: f.full_name.value, tg_id: f.tg_id.value, role: f.role.value, groups: f.groups.value });
-      f.reset(); toast("Staff added"); loadUsers();
+      await api("POST", "/api/admin/users", { full_name: f.full_name.value, tg_id: f.tg_id.value, role: f.role.value, groups: f.groups.value, faculties: f.faculties.value });
+      f.reset(); syncRoleFields(); toast("Staff added"); loadUsers();
     } catch (e) { toast(e.message); }
   });
   async function loadUsers() {
@@ -1574,20 +1636,28 @@
           inp.focus();
         };
         showTg();
-        // groups cell, with inline edit
+        // "Covers" cell: groups for a tutor, faculties for a dean/responsible, everyone for a rektor.
         const gcell = el("td");
-        const showGroups = () => gcell.replaceChildren(el("div", { class: "keys" }, u.groups.length ? u.groups.join(", ") : el("span", { class: "muted" }, "—")),
-          el("button", { class: "btn sm quiet", type: "button", onclick: editGroups }, icon("pencil"), "Edit"));
-        const editGroups = () => {
-          const inp = el("input", { value: u.groups.join(", "), placeholder: "TL-21, TL-22" });
-          const saveG = async () => { try { const x = await api("POST", `/api/admin/users/${u.id}/groups`, { groups: inp.value }); u.groups = x.groups; toast("Saved"); showGroups(); } catch (e) { toast(e.message); } };
-          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") saveG(); if (e.key === "Escape") showGroups(); });
-          gcell.replaceChildren(el("div", { class: "groups-edit" }, inp, el("button", { class: "btn sm primary", type: "button", onclick: saveG }, "Save")));
+        const dean = u.role === "dekan" || u.role === "masul";
+        const scopeAction = dean ? "faculties" : "groups";
+        const scopeVals = () => (dean ? (u.faculties || []) : (u.groups || []));
+        const showScope = () => {
+          if (roleIsAdmin(u.role)) { gcell.replaceChildren(el("span", { class: "muted" }, "Every student")); return; }
+          gcell.replaceChildren(el("div", { class: "keys notranslate" }, scopeVals().length ? scopeVals().join(", ") : el("span", { class: "muted" }, "—")),
+            el("button", { class: "btn sm quiet", type: "button", onclick: editScope }, icon("pencil"), "Edit"));
+        };
+        const editScope = () => {
+          const inp = el("input", { value: scopeVals().join(", "), placeholder: dean ? "Energy, Construction" : "TL-21, TL-22" });
+          const saveS = async () => { try { const x = await api("POST", `/api/admin/users/${u.id}/${scopeAction}`, { [scopeAction]: inp.value }); u[scopeAction] = x[scopeAction]; toast("Saved"); showScope(); } catch (e) { toast(e.message); } };
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") saveS(); if (e.key === "Escape") showScope(); });
+          gcell.replaceChildren(el("div", { class: "groups-edit" }, inp, el("button", { class: "btn sm primary", type: "button", onclick: saveS }, "Save")));
           inp.focus();
         };
-        showGroups();
-        const roleCell = el("td", null, el("button", { class: "chip linkish", type: "button", title: "Toggle role",
-          onclick: async () => { try { await api("POST", `/api/admin/users/${u.id}/role`, { role: u.role === "admin" ? "staff" : "admin" }); loadUsers(); } catch (e) { toast(e.message); } } }, u.role));
+        showScope();
+        const roleSel = el("select", { class: "role-sel notranslate", disabled: u.id === ME.id ? "" : false, title: u.id === ME.id ? "You can't change your own role" : "Role",
+          onchange: async () => { try { await api("POST", `/api/admin/users/${u.id}/role`, { role: roleSel.value }); loadUsers(); } catch (e) { toast(e.message); loadUsers(); } } },
+          ...["tyutor", "dekan", "masul", "rektor"].map((rv) => el("option", { value: rv, selected: (u.role === rv || (rv === "rektor" && u.role === "admin") || (rv === "tyutor" && u.role === "staff")) ? "" : false }, roleLabel(rv))));
+        const roleCell = el("td", null, roleSel);
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(who, "", hueFor(u.username)),
             el("div", null, el("b", { class: "notranslate" }, who), u.last_login ? el("small", null, "Last in " + relTime(u.last_login)) : null))),
@@ -1641,7 +1711,7 @@
       const r = await api("GET", "/api/me/profile?period=30");
       const assigned = r.students.length, visited = r.distinct_visited;
       mine.replaceChildren(
-        statCard("circle-check", "green", visited, ME.role === "admin" ? "Students you visited" : "Of your students, visited"),
+        statCard("circle-check", "green", visited, amAdmin() ? "Students you visited" : "Of your students, visited"),
         statCard("map-pin", "blue", r.visit_count, "Visits in 30 days"),
         statCard("users", "violet", assigned, "Your students"));
       const pct = assigned ? Math.round((visited / assigned) * 100) : 0;
@@ -1653,25 +1723,37 @@
       for (const v of r.visits.slice(0, 8)) rec.append(visitFeedRow(v));
     } catch (_) { mine.replaceChildren(el("p", { class: "muted" }, "Couldn't load your stats.")); }
 
-    if (ME.role === "admin") {
+    if (amAdmin()) {
       show($("#home-admin"));
       try {
         const s = await api("GET", "/api/admin/stats");
-        const board = $("#home-tutors"); board.replaceChildren();
-        if (!s.tutors || !s.tutors.length) board.append(el("li", { class: "muted" }, "No tutors with groups yet."));
-        const top = (s.tutors || []).slice(0, 12);
-        for (const t of top) {
-          const pct = t.assigned ? Math.round((t.visited / t.assigned) * 100) : 0;
-          board.append(el("li", null,
-            avatar(t.name, "", hueFor(t.name)),
-            el("div", { class: "grow" },
-              el("b", { class: "notranslate" }, t.name),
-              el("small", null, t.groups.length ? t.groups.join(", ") : "No groups"),
-              el("div", { class: "mini-bar" }, el("i", { style: { width: pct + "%" } }))),
-            el("div", { class: "tally" }, el("b", null, String(t.visited)), el("small", null, t.assigned ? "of " + t.assigned : "visited"))));
-        }
+        renderLeaderboard($("#home-tutors"), s, 12);
       } catch (_) {}
     } else show($("#home-admin"), false);
+  }
+
+  // The institute leaderboard: everyone who visits students, ranked by proof-backed visits
+  // (a visit counts only with a photo, a star rating and a note). Shown to the rektor.
+  function renderLeaderboard(board, s, limit) {
+    board.replaceChildren();
+    const rows = (s.leaderboard || s.tutors || []);
+    if (!rows.length) { board.append(el("li", { class: "muted" }, "No staff yet.")); return; }
+    const max = Math.max(1, ...rows.map((t) => t.qualified || 0));
+    rows.slice(0, limit).forEach((t, i) => {
+      const pct = Math.round(((t.qualified || 0) / max) * 100);
+      const medal = i < 3 ? ["#d4af37", "#9aa3ad", "#b06a39"][i] : null;
+      const rank = el("span", { class: "lb-rank" + (medal ? " medal" : "") }, String(i + 1));
+      if (medal) rank.style.background = medal;
+      board.append(el("li", null, rank,
+        avatar(t.name, "", hueFor(t.name)),
+        el("div", { class: "grow" },
+          el("b", { class: "notranslate" }, t.name),
+          el("small", null, el("span", { class: "role-tag notranslate" }, roleLabel(t.role)),
+            (t.scope && t.scope.length) ? el("span", { class: "notranslate" }, " · " + t.scope.join(", ")) : null),
+          el("div", { class: "mini-bar" }, el("i", { style: { width: pct + "%" } }))),
+        el("div", { class: "tally" }, el("b", null, String(t.qualified || 0)),
+          el("small", null, (t.visits || 0) > (t.qualified || 0) ? `${t.visits} logged` : "verified"))));
+    });
   }
 
   function visitFeedRow(v) {
@@ -1703,7 +1785,7 @@
     if (top[view] && $(top[view])) $(top[view]).classList.add("on");
     show($("#tabbar"));
     show($("#t-review"), ME && ME.can_review);
-    show($("#t-admin"), ME && ME.role === "admin");
+    show($("#t-admin"), amAdmin());
     const tab = { home: "#t-home", map: "#t-map", review: "#t-review", admin: "#t-admin", profile: "#t-profile" };
     $$("#tabbar a").forEach((a) => a.classList.remove("on"));
     if (tab[view] && $(tab[view])) $(tab[view]).classList.add("on");
@@ -1799,12 +1881,12 @@
     TGB.ready(); TGB.expand();
     show($("#v-login"), false); show($("#topbar"));
     $("#me-avatar").replaceWith(Object.assign(avatar(me.full_name || me.username, "", hueFor(me.username)), { id: "me-avatar" }));
-    $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = me.role;
-    show($("#n-admin"), me.role === "admin");
+    $("#me-name").textContent = me.full_name || me.username; $("#me-role").textContent = roleLabel(me.role);
+    show($("#n-admin"), roleIsAdmin(me.role));
     show($("#n-review"), me.can_review);
     const path = location.pathname;
     const view = path === "/map" ? "map" : path === "/profile" ? "profile"
-      : (path === "/admin" && me.role === "admin") ? "admin"
+      : (path === "/admin" && roleIsAdmin(me.role)) ? "admin"
       : (path === "/review" && me.can_review) ? "review" : "home";
     setNav(view);
     if (me.can_review && view !== "review") refreshReviewBadge();
