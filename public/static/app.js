@@ -37,6 +37,7 @@
     for (const [k, v] of Object.entries(attrs || {})) {
       if (k === "class") e.className = v;
       else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "style" && v && typeof v === "object") Object.assign(e.style, v); // CSSOM — never setAttribute("style") (CSP forbids it)
       else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v);
     }
     for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : String(k));
@@ -1245,7 +1246,8 @@
       const ul = $("#o-recent"); ul.replaceChildren();
       if (!r.recent.length) ul.append(el("li", { class: "muted" }, "Nothing yet"));
       for (const a of r.recent) ul.append(el("li", null, el("span", { class: "dot " + actionDot(a.action) }),
-        el("span", null, el("b", null, a.username || "System"), " · ", ACTIONS[a.action] || a.action, a.detail && a.action !== "nearby" ? ` · ${a.detail}` : ""),
+        el("span", null, el("b", null, a.username || "System"), " · ", ACTIONS[a.action] || a.action,
+          a.detail && a.action !== "nearby" ? " · " : null, a.detail && a.action !== "nearby" ? el("span", null, a.detail) : null),
         el("span", { class: "when" }, relTime(a.at))));
     } catch (e) { toast(e.message); }
   }
@@ -1665,7 +1667,7 @@
             el("div", { class: "grow" },
               el("b", { class: "notranslate" }, t.name),
               el("small", null, t.groups.length ? t.groups.join(", ") : "No groups"),
-              el("div", { class: "mini-bar" }, el("i", { style: `width:${pct}%` }))),
+              el("div", { class: "mini-bar" }, el("i", { style: { width: pct + "%" } }))),
             el("div", { class: "tally" }, el("b", null, String(t.visited)), el("small", null, t.assigned ? "of " + t.assigned : "visited"))));
         }
       } catch (_) {}
