@@ -386,6 +386,7 @@
     "Loading the map…": "Xarita yuklanmoqda…",
     "Reading the file…": "Fayl o'qilmoqda…",
     "Reading QR locations…": "QR joylashuvlari o'qilmoqda…",
+    "Clear": "Tozalash",
     "Only missing location": "Faqat joylashuvsizlar",
     "Every student has a location.": "Har bir talabada joylashuv bor.",
     "Add location": "Joylashuv qo'shish",

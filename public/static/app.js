@@ -836,12 +836,14 @@
     for (let i = 1; i <= 5; i++) {
       const b = el("button", { type: "button", class: "star" + (i <= VISIT.rating ? " on" : ""), role: "radio",
         "aria-checked": i === VISIT.rating ? "true" : "false", "aria-label": i + " of 5", onclick: () => {
-          VISIT.rating = VISIT.rating === i ? 0 : i;   // tap the same star again to clear
+          VISIT.rating = i;   // a tap always sets this rating (no toggle — avoids iOS double-tap clearing it)
           renderStarPicker(); TGB.haptic("light");
         } }, icon("star"));
       box.append(b);
     }
-    $("#v-rate-hint").textContent = RATE_WORDS[VISIT.rating] || "Tap to rate";
+    const hint = $("#v-rate-hint");
+    hint.replaceChildren(document.createTextNode(RATE_WORDS[VISIT.rating] || "Tap to rate"));
+    if (VISIT.rating) hint.append(el("button", { type: "button", class: "rate-clear", onclick: () => { VISIT.rating = 0; renderStarPicker(); } }, "Clear"));
   }
   function resetVisitForm() {
     VISIT.rating = 0; VISIT.photos = []; VISIT.busy = 0;

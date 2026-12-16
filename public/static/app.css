@@ -687,3 +687,7 @@ textarea{resize:vertical}
   .drawer:not(.hidden){animation:drawerin .3s var(--ease) both}
   @keyframes drawerin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 }
+
+/* Rating: prevent iOS double-tap zoom/ghost-clicks on the stars; clear button */
+.stars.pick .star{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.rate-clear{margin-left:10px;font-size:12px;font-weight:600;color:var(--text-3);background:none;border:0;text-decoration:underline;cursor:pointer;padding:2px 4px;touch-action:manipulation}
