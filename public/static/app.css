@@ -649,3 +649,9 @@ textarea{resize:vertical}
 
 /* Diagnostic line under the "no street map" notice */
 .nomap .nomap-why{display:block;margin-top:4px;font-size:11px;opacity:.7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Admin students: search + "only missing location" filter */
+.s-filters{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.s-filters .search{margin-bottom:0}
+.s-filters .chk{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted,#667);white-space:nowrap;cursor:pointer;user-select:none}
+.s-filters .chk input{width:16px;height:16px;accent-color:var(--accent,#0f766e);cursor:pointer}

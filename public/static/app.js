@@ -102,6 +102,9 @@
   }
 
   let ME = null, HAS_MAP = false, MAP_DIAG = "", MAP_TILE_ERR = "";
+  // Capture the native gzip/deflate decoder now: the map code hides the global one to force
+  // the renderer's pure-JS fallback, but the .xlsx importer still needs it to unzip files.
+  const NATIVE_DS = (typeof DecompressionStream !== "undefined") ? DecompressionStream : null;
 
   // ------------------------------------------------------------ Telegram Mini App sign-in
   const UA = navigator.userAgent;
@@ -1113,15 +1116,19 @@
   }
 
   $("#s-q").addEventListener("input", () => { clearTimeout(A.timer); A.timer = setTimeout(loadStudents, 250); });
+  $("#s-missing").addEventListener("change", loadStudents);
   async function loadStudents() {
     try {
       const r = await api("GET", "/api/admin/students?q=" + encodeURIComponent($("#s-q").value));
       $("#s-count").textContent = `${r.total} students · ${r.no_location} without a location`;
       A.facs = r.students.map((x) => x.faculty).filter(Boolean);
       facReg(A.facs);
+      const onlyMissing = $("#s-missing") && $("#s-missing").checked;
+      const list = onlyMissing ? r.students.filter((s) => s.lat === null) : r.students;
       const tb = $("#s-rows"); tb.replaceChildren();
-      if (!r.students.length) tb.append(el("tr", null, el("td", { colspan: "5", class: "empty" }, "No students found")));
-      for (const s of r.students) {
+      if (!list.length) tb.append(el("tr", null, el("td", { colspan: "5", class: "empty" },
+        onlyMissing ? "Every student has a location." : "No students found")));
+      for (const s of list) {
         tb.append(el("tr", null,
           el("td", null, el("div", { class: "person" }, avatar(cleanName(s.full_name), "", facColor(s.faculty)),
             el("div", null, el("b", null, s.full_name,
@@ -1241,17 +1248,147 @@
     }
     return parseCsv((await file.text()).replace(/^\ufeff/, ""));
   }
+  // ---- importing the institute's QR roster: read the QR images (the student's location)
+  // straight out of the .xlsx and turn them into map coordinates, all in the browser.
+  async function inflateRaw(bytes) {
+    if (!NATIVE_DS) throw new Error("This browser can't unzip the file");
+    const ds = new NATIVE_DS("deflate-raw"), w = ds.writable.getWriter();
+    w.write(bytes); w.close();
+    const chunks = [], r = ds.readable.getReader();
+    for (;;) { const { done, value } = await r.read(); if (done) break; chunks.push(value); }
+    let n = 0; for (const c of chunks) n += c.length;
+    const out = new Uint8Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+  // Minimal ZIP reader (central directory), inflating only the entries we want.
+  async function unzipXlsx(ab, want) {
+    const b = new Uint8Array(ab), dv = new DataView(ab);
+    let eocd = -1;
+    for (let i = b.length - 22; i >= 0 && i > b.length - 22 - 65536; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("Not a valid .xlsx file");
+    let off = dv.getUint32(eocd + 16, true); const count = dv.getUint16(eocd + 10, true);
+    const files = {};
+    const td = new TextDecoder();
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+      const fnl = dv.getUint16(off + 28, true), efl = dv.getUint16(off + 30, true), cml = dv.getUint16(off + 32, true);
+      const lho = dv.getUint32(off + 42, true);
+      const name = td.decode(b.subarray(off + 46, off + 46 + fnl));
+      off += 46 + fnl + efl + cml;
+      if (!want(name)) continue;
+      const lfnl = dv.getUint16(lho + 26, true), lefl = dv.getUint16(lho + 28, true);
+      const dstart = lho + 30 + lfnl + lefl, raw = b.subarray(dstart, dstart + csize);
+      files[name] = method === 0 ? raw.slice() : await inflateRaw(raw);
+    }
+    return files;
+  }
+  async function decodeQrPng(bytes) {
+    if (!window.jsQR) await loadScript("/static/vendor/jsQR.js");
+    const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    for (const scale of [2, 3, 4]) {
+      const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+      const cv = el("canvas"); cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(bmp, 0, 0, w, h);
+      const res = window.jsQR(cx.getImageData(0, 0, w, h).data, w, h);
+      if (res && res.data) { bmp.close && bmp.close(); return res.data; }
+    }
+    bmp.close && bmp.close();
+    return null;
+  }
+  function coordsFromLink(t) {
+    if (!t) return null;
+    const m = /[?&](?:q|ll|daddr|destination)=(-?\d{1,3}\.\d+)[,%2C+\s]+(-?\d{1,3}\.\d+)/i.exec(t)
+      || /@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/.exec(t)
+      || /(-?\d{1,2}\.\d{3,}),\s*(-?\d{2,3}\.\d{3,})/.exec(t);
+    if (!m) return null;
+    const lat = +m[1], lon = +m[2];
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat, lon };
+  }
+  // Map each data row (0-based Excel row) to coordinates decoded from its QR image.
+  async function rosterCoords(file) {
+    const files = await unzipXlsx(await file.arrayBuffer(),
+      (n) => /^xl\/drawings\/drawing\d+\.xml$/.test(n) || /^xl\/drawings\/_rels\//.test(n) || /^xl\/media\//.test(n));
+    const td = new TextDecoder();
+    const byRow = new Map(); const linkCache = new Map();
+    for (const name of Object.keys(files)) {
+      const dm = /^xl\/drawings\/(drawing\d+)\.xml$/.exec(name); if (!dm) continue;
+      const xml = td.decode(files[name]);
+      const rels = files[`xl/drawings/_rels/${dm[1]}.xml.rels`];
+      const relMap = {};
+      if (rels) for (const r of td.decode(rels).matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)) relMap[r[1]] = r[2].replace(/^\.\.\//, "xl/");
+      for (const a of xml.split("<xdr:oneCellAnchor>").slice(1)) {
+        const row = /<xdr:row>(\d+)<\/xdr:row>/.exec(a.split("</xdr:from>")[0] || "");
+        const embed = /r:embed="([^"]+)"/.exec(a);
+        if (!row || !embed) continue;
+        const r0 = +row[1], media = relMap[embed[1]];
+        if (byRow.has(r0) || !media || !files[media]) continue;
+        if (!linkCache.has(media)) linkCache.set(media, await decodeQrPng(files[media]).catch(() => null));
+        const co = coordsFromLink(linkCache.get(media));
+        if (co) byRow.set(r0, co);
+      }
+    }
+    return byRow;
+  }
+  const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[\s\n._'`’‘]/g, "");
+  function isRosterFormat(rows) {
+    return rows.slice(0, 4).some((r) => Array.isArray(r) && r.some((c) => {
+      const n = norm(c); return n.includes("fish") || (n.includes("fakultet") && r.some((x) => norm(x).includes("doimiyyashash")));
+    }));
+  }
+  const headerIndex = (rows) => rows.findIndex((r) => Array.isArray(r) && r.some((c) => norm(c).includes("fish") || norm(c).includes("fakultet")));
+  function autoStudentId(name, group) {
+    const s = norm(name) + "|" + norm(group);
+    let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return "A" + h.toString(36).toUpperCase();
+  }
+  // Build canonical import rows from the official roster (fixed column order), filling
+  // lat/lon from the QR codes where they carry coordinates.
+  async function buildRosterImport(file, allRows) {
+    const coords = await rosterCoords(file).catch(() => new Map());
+    const hi = Math.max(0, headerIndex(allRows));
+    const header = ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon"];
+    const out = [header]; let withCoords = 0, people = 0;
+    for (let k = hi + 1; k < allRows.length; k++) {
+      const r = allRows[k]; if (!Array.isArray(r)) continue;
+      const g = (i) => (r[i] == null ? "" : String(r[i]).trim());
+      const name = g(1);
+      if (!name || norm(name).length < 2) continue;              // skip blanks and the footer rows
+      if (/^(yoshlar|fakultet\s*dekan|dekan)/i.test(name)) continue;
+      people++;
+      const co = coords.get(k);                                   // anchor row == array index (both 0-based Excel rows)
+      if (co) withCoords++;
+      out.push([autoStudentId(name, g(5)), name, g(2), g(3), g(4), "", g(5), g(6), g(7), g(8), g(9), g(10), g(11),
+        co ? co.lat : "", co ? co.lon : ""]);
+    }
+    return { rows: out, withCoords, people, placed: coords.size };
+  }
+
   $("#b-import").addEventListener("click", async () => {
     const file = fileIn.files[0], out = $("#i-result");
     if (!file) { toast("Choose a file first"); return; }
     if (file.size > 10e6) { toast("That file is larger than 10 MB"); return; }
+    const btn = $("#b-import"); if (btn.dataset.busy) return; btn.dataset.busy = "1";
+    show(out); out.replaceChildren(el("span", { class: "muted" }, "Reading the file…"));
     try {
-      const rows = await readRows(file);
+      let rows = await readRows(file), note = null;
+      if (/\.(xlsx|xlsm)$/i.test(file.name) && isRosterFormat(rows)) {
+        out.replaceChildren(el("span", { class: "muted" }, "Reading QR locations…"));
+        const built = await buildRosterImport(file, rows);
+        rows = built.rows;
+        const missing = built.people - built.withCoords;
+        note = `Read ${built.withCoords} of ${built.people} locations from the QR codes` +
+          (missing > 0 ? ` · ${missing} had short links — set those on the map by hand` : "") + ".";
+      }
       const r = await api("POST", "/api/admin/import", { filename: file.name, rows });
-      out.replaceChildren(...[el("b", null, `${r.added} added · ${r.updated} updated · ${r.error_count} with problems`),
+      out.replaceChildren(...[
+        el("b", null, `${r.added} added · ${r.updated} updated · ${r.error_count} with problems`),
+        note ? el("p", { class: "muted fine" }, note) : null,
         r.errors.length ? el("ul", null, r.errors.map((x) => el("li", null, x))) : null].filter(Boolean));
-      show(out); toast("Import finished");
+      show(out); toast("Import finished"); loadStudents();
     } catch (e) { out.replaceChildren(el("span", { class: "err" }, e.message || "Couldn't read that file. Use .xlsx or .csv.")); show(out); }
+    finally { btn.dataset.busy = ""; }
   });
 
   $("#f-user").addEventListener("submit", async (ev) => {
