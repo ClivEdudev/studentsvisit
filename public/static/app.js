@@ -1413,6 +1413,32 @@
   // invisible in the Telegram webview. Capture the first map-related error so the notice
   // can show it, turning a silently-blank map into something diagnosable.
   function captureMapErrors() {
+    // iOS WebKit (Telegram's in-app webview) can hang inside the streaming gzip decoder
+    // the tile renderer uses — the promise never resolves or rejects, so the map stays
+    // blank with nothing logged. The renderer falls back to a bundled pure-JS gzip
+    // decoder whenever the native one is absent, so hide the native one to force it.
+    try { globalThis.DecompressionStream = undefined; } catch (_) {}
+    // Wrap tile fetches so a failed or hung request becomes a visible error instead of a
+    // silent blank map (the error listeners below only catch requests that actually reject).
+    try {
+      const of = window.fetch.bind(window);
+      window.fetch = function (input, init) {
+        const url = (typeof input === "string" ? input : (input && input.url)) || "";
+        if (!/map\.pmtiles/.test(url)) return of(input, init);
+        const live = of(input, init);
+        let timer;
+        const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("tile request timed out")), 12000); });
+        return Promise.race([live, guard]).then((r) => {
+          clearTimeout(timer);
+          if (!r.ok && r.status !== 206 && !MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: HTTP " + r.status; try { showNomap(); } catch (_) {} }
+          return r;
+        }).catch((e) => {
+          clearTimeout(timer);
+          if (!MAP_TILE_ERR) { MAP_TILE_ERR = "tiles: " + (e && e.message || e); try { showNomap(); } catch (_) {} }
+          throw e;
+        });
+      };
+    } catch (_) {}
     const rel = /pmtiles|protomaps|decompress|gunzip|gzip|\btile\b|zxy|range|FetchSource|DecompressionStream|Failed to fetch/i;
     const note = (src, raw, extra) => {
       const msg = String(raw == null ? "" : (raw.message || raw));
