@@ -1598,11 +1598,13 @@
         rows = built.rows;
       }
       const r = await api("POST", "/api/admin/import", { filename: file.name, rows });
+      const pending = r.pending_links || 0;
       if (built) {
-        const flagged = r.flagged || 0;
-        const placed = built.people - flagged;
-        note = `Placed ${placed} of ${built.people} student locations from the QR codes` +
-          (flagged > 0 ? ` · ${flagged} sent to the check queue to place by hand` : "") + ".";
+        const placed = built.people - (r.flagged || 0);
+        const manual = (r.flagged || 0) - pending;
+        note = `Placed ${placed} of ${built.people} student locations straight from the QR codes` +
+          (pending > 0 ? ` · ${pending} more have a QR link still to resolve` : "") +
+          (manual > 0 ? ` · ${manual} need a location added by hand` : "") + ".";
       }
       let tutorNote = null;
       if (r.tutors_total) {
@@ -1615,9 +1617,34 @@
         tutorNote ? el("p", { class: "muted fine" }, icon("users"), " " + tutorNote) : null,
         r.errors.length ? el("ul", null, r.errors.map((x) => el("li", null, x))) : null].filter(Boolean));
       show(out); toast("Import finished"); loadStudents();
+      if (pending > 0) resolveLocations();   // follow the QR short links in the background, a batch at a time
     } catch (e) { out.replaceChildren(el("span", { class: "err" }, e.message || "Couldn't read that file. Use .xlsx or .csv.")); show(out); }
     finally { btn.dataset.busy = ""; }
   });
+
+  // Follow stored QR short links into coordinates, a small batch per request (keeps each call
+  // within Cloudflare's limits), looping until none are left. Safe to run anytime.
+  let resolving = false;
+  async function resolveLocations() {
+    if (resolving) return; resolving = true;
+    const box = $("#i-resolve"), btn = $("#b-resolve");
+    if (btn) btn.disabled = true;
+    show(box); box.replaceChildren(el("span", { class: "muted" }, el("span", { class: "spin" }), " Reading QR locations…"));
+    let total = 0;
+    try {
+      for (let i = 0; i < 400; i++) {                 // hard safety cap on loops
+        const r = await api("POST", "/api/admin/resolve-locations", { batch: 8 });
+        total += r.resolved || 0;
+        box.replaceChildren(el("span", null, r.remaining > 0 ? el("span", { class: "spin" }) : icon("circle-check"),
+          ` ${total} location${total === 1 ? "" : "s"} found` + (r.remaining > 0 ? ` · ${r.remaining} left…` : " · done")));
+        if (!r.remaining || (!r.attempted)) break;
+      }
+      if (total) { loadStudents(); }
+    } catch (e) {
+      box.replaceChildren(el("span", { class: "err" }, "Couldn't resolve locations: " + (e.message || "")));
+    } finally { resolving = false; if (btn) btn.disabled = false; }
+  }
+  $("#b-resolve").addEventListener("click", resolveLocations);
 
   // Show the groups field for a tutor, the faculties field for a dean/responsible person.
   function syncRoleFields() {
