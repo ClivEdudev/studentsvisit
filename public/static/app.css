@@ -727,3 +727,13 @@ textarea{resize:vertical}
 .abilities .ab-ic svg{width:17px;height:17px}
 .abilities .ab-note{margin-top:4px;border-top:1px dashed var(--line-2);color:var(--text-2);align-items:center}
 .abilities .ab-note svg{width:16px;height:16px;color:var(--gold,#c69a2f);flex:0 0 auto}
+
+/* ---- map clustering: count badge + spiderfied avatars (declutter overlapping profiles) */
+.cl{position:relative;display:grid;place-items:center;min-width:40px;height:40px;padding:0 6px;transform:translate(-50%,-50%);border-radius:999px;background:var(--surface);color:var(--ink);font:800 14px/1 var(--font);cursor:pointer;border:2px solid var(--cl,#2b6bff);box-shadow:0 0 0 4px color-mix(in srgb,var(--cl,#2b6bff) 22%,transparent),0 6px 16px rgba(13,17,23,.26);transition:transform .08s ease}
+.cl:hover{transform:translate(-50%,-50%) scale(1.06)}
+.cl.done{border-color:var(--done);box-shadow:0 0 0 4px color-mix(in srgb,var(--done) 26%,transparent),0 6px 16px rgba(13,17,23,.26)}
+.cl.part{border-color:var(--todo);box-shadow:0 0 0 4px color-mix(in srgb,var(--todo) 26%,transparent),0 6px 16px rgba(13,17,23,.26)}
+.cl b{pointer-events:none}
+.sp-spider{display:grid;place-items:center;width:34px;height:34px;transform:translate(-50%,-50%);border-radius:50%;color:#fff;font:700 12px var(--font);cursor:pointer;box-shadow:0 0 0 2.5px var(--surface),0 0 0 5px var(--todo),0 4px 12px rgba(13,17,23,.3);transition:transform .08s ease}
+.sp-spider:hover{transform:translate(-50%,-50%) scale(1.1)}
+.sp-spider.done{box-shadow:0 0 0 2.5px var(--surface),0 0 0 5px var(--done),0 4px 12px rgba(13,17,23,.3)}

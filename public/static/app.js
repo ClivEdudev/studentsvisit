@@ -423,7 +423,9 @@
       N.map = newMap("map", 14);
       L.control.zoom({ position: "topright" }).addTo(N.map);
       N.layer = L.layerGroup().addTo(N.map);
-      N.map.on("click", (e) => { if (N.pick) setPos(e.latlng.lat, e.latlng.lng, 0, true); });
+      N.clusterLayer = L.layerGroup().addTo(N.map);     // cluster badges + spider legs live here
+      N.map.on("click", (e) => { if (N.pick) setPos(e.latlng.lat, e.latlng.lng, 0, true); else if (N.spiderKey) { N.spiderKey = null; layoutPins(); } });
+      N.map.on("zoomstart movestart", () => { if (N.spiderKey) { N.spiderKey = null; } });
       N.map.on("zoomend moveend", () => layoutPins());
       // Touches that start on the sheet or the floating controls must not drag the map behind them.
       ["panel", "routebar", "legend", "lochelp", "maploading"].forEach((id) => {
@@ -803,37 +805,107 @@
   }
 
   const miniZoom = () => N.map.getZoom() < 15;
-  // Decide which students get a full name card and which show as a round avatar only, so cards
-  // never pile up: nearest students (and the selected one) get cards first; any card that would
-  // overlap one already placed becomes an avatar. Zooming in spreads them out and reveals more.
+  const CLUSTER_R = 42;                       // students whose pins fall within this many px group together
+  const EMPTY_ICON = L.divIcon({ className: "", html: "", iconSize: [0, 0] });
+  // Change a student marker's look only when it actually changes (cheap on Android).
+  function setMarkerIcon(s, kind, sel, mini) {
+    const m = N.markers[s.id]; if (!m) return;
+    const sig = kind + (sel ? "S" : "") + (mini ? "M" : "");
+    if (s._sig === sig) return; s._sig = sig;
+    if (kind === "hidden") { m.setIcon(EMPTY_ICON); m.setZIndexOffset(-1000); }
+    else { m.setIcon(pinIcon(s, sel, mini)); m.setZIndexOffset(sel ? 1000 : mini ? 0 : 100); }
+  }
+  // A cluster badge: a round count, tinted by the group's main faculty, with a ring that is green
+  // when everyone in it has been visited and amber otherwise.
+  function clusterIcon(members) {
+    const done = members.filter((m) => m.last_visit).length, all = done === members.length;
+    const w = el("div", { class: "cl" + (all ? " done" : done ? " part" : "") }, el("b", null, String(members.length)));
+    w.style.setProperty("--cl", facColor(members[0].faculty));
+    return L.divIcon({ className: "", html: w, iconSize: [0, 0], iconAnchor: [0, 0] });
+  }
+  function spiderAvatarIcon(s) {
+    const a = el("div", { class: "sp-spider" + (s.last_visit ? " done" : "") }, initials(cleanName(s.full_name)));
+    a.style.background = facColor(s.faculty);
+    return L.divIcon({ className: "", html: a, iconSize: [0, 0], iconAnchor: [0, 0] });
+  }
+  const clusterKey = (g) => g.map((x) => x.s.id).sort((a, b) => a - b).join(",");
+  // Group nearby pins, draw a single count badge for each group, and lay the rest out as cards or
+  // mini avatars so nothing piles up. Clicking a badge zooms in to split it, or — when its students
+  // share one spot (same building/QR) — fans them out so each can be read and tapped.
   function layoutPins() {
-    // While guiding and following the user, the map re-centres on every GPS tick; skip the costly
-    // per-pin overlap test then (it's the main source of lag on Android) and just keep the route drawn.
+    // While guiding and following the user the map re-centres every GPS tick; skip the costly
+    // layout then and just keep the route drawn.
     if (N.routeActive && N.follow) { drawRoute(); return; }
-    const zoomedOut = miniZoom(), placed = [];
+    if (!N.clusterLayer) N.clusterLayer = L.layerGroup().addTo(N.map);
+    N.clusterLayer.clearLayers();
+    const zoomedOut = miniZoom(), z = N.map.getZoom();
+    const maxZoom = (N.map.getMaxZoom && N.map.getMaxZoom()) || 19;
+    const pts = N.list.map((s) => ({ s, pt: N.map.latLngToContainerPoint([s.lat, s.lon]) }));
+    pts.sort((a, b) => ((N.current && b.s.id === N.current.id) - (N.current && a.s.id === N.current.id)) || a.s.distance - b.s.distance);
+    const isSel = (s) => N.current && N.current.id === s.id;
+    // 1) greedy proximity clustering (the selected student is never hidden in a cluster)
+    const assigned = new Set(), clusters = [];
+    for (const it of pts) {
+      if (assigned.has(it.s.id) || isSel(it.s)) continue;
+      const group = [it];
+      for (const jt of pts) {
+        if (jt === it || assigned.has(jt.s.id) || isSel(jt.s)) continue;
+        const dx = jt.pt.x - it.pt.x, dy = jt.pt.y - it.pt.y;
+        if (dx * dx + dy * dy <= CLUSTER_R * CLUSTER_R) group.push(jt);
+      }
+      if (group.length >= 2) { group.forEach((g) => assigned.add(g.s.id)); clusters.push(group); }
+    }
+    const placed = [];
     const hit = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
-    const order = [...N.list].sort((a, b) => ((N.current && b.id === N.current.id) - (N.current && a.id === N.current.id)) || a.distance - b.distance);
-    for (const st of order) {
-      const pt = N.map.latLngToContainerPoint([st.lat, st.lon]);
-      const sel = N.current && N.current.id === st.id;
+    let spiderStillHere = false;
+    // 2) clustered students: hide their markers; draw a badge, or fan them out if this is the open spider
+    for (const g of clusters) {
+      g.forEach((m) => setMarkerIcon(m.s, "hidden"));
+      const cx = g.reduce((t, m) => t + m.pt.x, 0) / g.length, cy = g.reduce((t, m) => t + m.pt.y, 0) / g.length;
+      let spread = 0;
+      for (const m of g) spread = Math.max(spread, Math.abs(m.pt.x - cx) + Math.abs(m.pt.y - cy));
+      const key = clusterKey(g), center = N.map.containerPointToLatLng([cx, cy]);
+      if (N.spiderKey === key) { spiderStillHere = true; spiderfy(g, cx, cy); continue; }
+      const badge = L.marker(center, { icon: clusterIcon(g.map((m) => m.s)), zIndexOffset: 600, keyboard: false }).addTo(N.clusterLayer);
+      badge.on("click", () => {
+        if (spread > 12 && z < maxZoom) { N.spiderKey = null; N.userMoved = true; N.map.setView(center, Math.min(maxZoom, z + 2), { animate: true }); }
+        else { N.spiderKey = key; layoutPins(); }                 // same spot (or max zoom): fan them out
+      });
+      placed.push({ x1: cx - 20, x2: cx + 20, y1: cy - 20, y2: cy + 20 });
+    }
+    if (N.spiderKey && !spiderStillHere) N.spiderKey = null;       // the spidered group is gone (zoom/filter changed)
+    // 3) singletons: a name card, or a mini avatar when zoomed out or where a card would overlap
+    for (const it of pts) {
+      if (assigned.has(it.s.id)) continue;
+      const st = it.s, pt = it.pt, sel = isSel(st);
       const text = Math.max(cleanName(st.full_name).length * 7, ([st.faculty, st.group_name].filter(Boolean).join(" · ") || "Faculty not set").length * 6);
       const w = 56 + Math.min(170, text), card = { x1: pt.x - w / 2, x2: pt.x + w / 2, y1: pt.y - 56, y2: pt.y - 6 };
       let mini = zoomedOut && !sel;
       if (!mini && !sel && hit(card)) mini = true;
       placed.push(mini ? { x1: pt.x - 17, x2: pt.x + 17, y1: pt.y - 46, y2: pt.y - 8 } : card);
-      if (st._mini !== mini || st._sel !== sel) {
-        st._mini = mini; st._sel = sel;
-        const m = N.markers[st.id];
-        if (m) { m.setIcon(pinIcon(st, sel, mini)); m.setZIndexOffset(sel ? 1000 : mini ? 0 : 100); }
-      }
+      setMarkerIcon(st, "shown", sel, mini);
     }
     drawRoute();
   }
+  // Fan a cluster's students out around its centre on short leader lines so each is readable and tappable.
+  function spiderfy(g, cx, cy) {
+    const n = g.length, R = Math.min(118, Math.max(40, 15 * n));
+    g.forEach((m) => setMarkerIcon(m.s, "hidden"));
+    g.forEach((m, i) => {
+      const ang = (2 * Math.PI * i) / n - Math.PI / 2;
+      const px = cx + R * Math.cos(ang), py = cy + R * Math.sin(ang);
+      const at = N.map.containerPointToLatLng([px, py]);
+      N.clusterLayer.addLayer(L.polyline([N.map.containerPointToLatLng([cx, cy]), at],
+        { color: "#8a93a3", weight: 1.5, opacity: .6, interactive: false }));
+      const a = L.marker(at, { icon: spiderAvatarIcon(m.s), zIndexOffset: 700, keyboard: false }).addTo(N.clusterLayer);
+      a.on("click", (ev) => { L.DomEvent.stop(ev); openStudent(m.s); });
+    });
+  }
   function drawMarkers() {
-    N.layer.clearLayers(); N.markers = {};
+    N.layer.clearLayers(); N.markers = {}; N.spiderKey = null;
     for (const s of N.list) {
       const sel = N.current && N.current.id === s.id;
-      s._mini = undefined;
+      s._sig = undefined;
       const m = L.marker([s.lat, s.lon], { icon: pinIcon(s, sel, true), zIndexOffset: sel ? 1000 : 0, keyboard: false }).addTo(N.layer);
       m.on("click", () => openStudent(s));
       N.markers[s.id] = m;
