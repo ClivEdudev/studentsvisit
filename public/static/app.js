@@ -369,7 +369,11 @@
 
   // ------------------------------------------------------------ map helpers
   function newMap(id, zoom, opts) {
-    const m = L.map(id, Object.assign({ zoomControl: false, attributionControl: true }, opts || {})).setView(CENTRE, zoom || 14);
+    // Smooth, momentum-y feel for surfing the map: finer zoom steps, lighter wheel, longer glide.
+    const smooth = { zoomControl: false, attributionControl: true, zoomSnap: 0.5, zoomDelta: 0.5,
+      wheelPxPerZoomLevel: 110, wheelDebounceTime: 30, inertia: true, inertiaDeceleration: 2600,
+      easeLinearity: 0.22, zoomAnimation: true, bounceAtZoomLimits: false, tapTolerance: 18 };
+    const m = L.map(id, Object.assign(smooth, opts || {})).setView(CENTRE, zoom || 14);
     m.attributionControl.setPrefix(false);
     if (HAS_MAP && window.protomapsL) {
       try {
@@ -1405,6 +1409,12 @@
   }
 
   function openDrawer(on) { show($("#scrim"), on); show($("#f-student"), on); }
+  // Refresh whichever page is open after a student is saved or deleted (the editor is shared by
+  // the Admin list and the Review queue).
+  function afterStudentChange() {
+    if (!$("#v-review").classList.contains("hidden")) loadReview();
+    if (!$("#v-admin").classList.contains("hidden")) loadStudents();
+  }
   function editStudent(s) {
     A.editing = s;
     const f = $("#f-student"); f.reset();
@@ -1440,7 +1450,7 @@
     for (const k of ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon", "notes"]) body[k] = f[k].value;
     try {
       const r = await api("POST", "/api/admin/students", body);
-      toast(r.result === "added" ? "Student added" : "Changes saved"); openDrawer(false); loadStudents();
+      toast(r.result === "added" ? "Student added" : "Changes saved"); openDrawer(false); afterStudentChange();
     } catch (e) { $("#e-student").textContent = e.message; }
   });
   $("#b-delete").addEventListener("click", async () => {
@@ -1453,7 +1463,7 @@
     try {
       await api("DELETE", `/api/admin/students/${A.editing.id}`);
       b.dataset.confirm = ""; b.lastChild.textContent = "Delete";
-      toast("Student deleted"); openDrawer(false); loadStudents();
+      toast("Student deleted"); openDrawer(false); afterStudentChange();
     } catch (e) { toast(e.message); }
   });
   $("#b-export").addEventListener("click", async () => {
