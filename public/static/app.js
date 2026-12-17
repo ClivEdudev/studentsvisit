@@ -1521,37 +1521,63 @@
     return byRow;
   }
   const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[\s\n._'`’‘]/g, "");
-  function isRosterFormat(rows) {
-    return rows.slice(0, 4).some((r) => Array.isArray(r) && r.some((c) => {
-      const n = norm(c); return n.includes("fish") || (n.includes("fakultet") && r.some((x) => norm(x).includes("doimiyyashash")));
-    }));
-  }
-  const headerIndex = (rows) => rows.findIndex((r) => Array.isArray(r) && r.some((c) => norm(c).includes("fish") || norm(c).includes("fakultet")));
+  // The official roster may have Latin or Cyrillic headers, so match both scripts.
+  const isHeaderCell = (c) => { const n = norm(c); return n.includes("fish") || n.includes("фиш") || n.includes("fakultet") || n.includes("факультет"); };
+  function isRosterFormat(rows) { return rows.slice(0, 6).some((r) => Array.isArray(r) && r.some(isHeaderCell)); }
+  const headerIndex = (rows) => rows.findIndex((r) => Array.isArray(r) && r.some(isHeaderCell));
   function autoStudentId(name, group) {
     const s = norm(name) + "|" + norm(group);
     let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
     return "A" + h.toString(36).toUpperCase();
   }
-  // Build canonical import rows from the official roster (fixed column order), filling
-  // lat/lon from the QR codes where they carry coordinates.
+  // Map the roster's columns by header text (Latin OR Cyrillic) so the institute's file
+  // imports whatever order its columns are in, and nothing (group, course…) is lost.
+  function rosterColMap(headerRow) {
+    const H = (headerRow || []).map(norm);
+    const one = (...pats) => { for (let i = 0; i < H.length; i++) if (pats.some((p) => H[i].includes(p))) return i; return -1; };
+    const many = (...pats) => H.map((h, i) => [h, i]).filter(([h]) => pats.some((p) => h.includes(p))).map(([, i]) => i);
+    return {
+      no:         one("№", "т/р", "номер"),
+      full_name:  one("fish", "фиш"),
+      residence:  many("doimiyyashash", "yashash", "яшаш"),              // permanent home region + MFY
+      faculty:    one("fakultet", "факультет"),
+      field:      one("nalish", "налиш", "yonalish"),
+      course:     one("kurs", "курс"),
+      group_name: one("guruh", "гуруҳ", "гурух"),
+      phone:      one("telefon", "телефон", "raqam", "рақам"),
+      address:    many("ijaradaturgan", "ижарадатурган").length ? many("ijaradaturgan", "ижарадатурган") : [one("manzil", "address", "turarjoy")].filter((i) => i >= 0),
+      housing:    one("toifa", "тоифа", "hovli", "qavatli"),
+      tutor:      one("tyutor", "tutor", "тютор", "mentor"),
+      professor:  one("professor", "профессор", "oqituvchi"),
+      landlord:   one("uyegasi", "ijarabergan", "landlord"),
+    };
+  }
+  // Build canonical import rows from the official roster, filling lat/lon from the QR codes
+  // (or carrying the short link for the server to resolve).
   async function buildRosterImport(file, allRows) {
     const coords = await rosterCoords(file).catch(() => new Map());
     const hi = Math.max(0, headerIndex(allRows));
+    const cm = rosterColMap(allRows[hi] || []);
     const header = ["student_no", "full_name", "residence", "faculty", "field", "group_name", "course", "phone", "tutor", "professor", "address", "landlord", "housing", "lat", "lon", "maplink"];
     const out = [header]; let withCoords = 0, links = 0, people = 0;
+    const noCol = cm.no >= 0 ? cm.no : 0;
+    const nameCol = cm.full_name >= 0 ? cm.full_name : 1;
+    const cell = (r, i) => (i >= 0 && r[i] != null ? String(r[i]).trim() : "");
+    const join = (r, idxs) => (idxs || []).map((i) => cell(r, i)).filter(Boolean).join(", ");
     for (let k = hi + 1; k < allRows.length; k++) {
       const r = allRows[k]; if (!Array.isArray(r)) continue;
-      const g = (i) => (r[i] == null ? "" : String(r[i]).trim());
       // Only numbered rows are students; the title, header and dean/deputy signature rows
       // have no sequence number in the first column.
-      if (!/^\d+$/.test(g(0))) continue;
-      const name = g(1);
+      if (!/^\d+$/.test(cell(r, noCol))) continue;
+      const name = cell(r, nameCol);
       if (!name || norm(name).length < 2) continue;
       people++;
       const co = coords.get(k);                                   // anchor row == array index (both 0-based Excel rows)
       if (co && co.lat != null) withCoords++;
       else if (co && co.link) links++;
-      out.push([autoStudentId(name, g(5)), name, g(2), g(3), g(4), "", g(5), g(6), g(7), g(8), g(9), g(10), g(11),
+      const group = cell(r, cm.group_name), course = cell(r, cm.course);
+      out.push([autoStudentId(name, group || course), name, join(r, cm.residence), cell(r, cm.faculty), cell(r, cm.field),
+        group, course, cell(r, cm.phone), cell(r, cm.tutor), cell(r, cm.professor), join(r, cm.address), cell(r, cm.landlord), cell(r, cm.housing),
         co && co.lat != null ? co.lat : "", co && co.lat != null ? co.lon : "", co && co.link ? co.link : ""]);
     }
     return { rows: out, withCoords, links, people };
