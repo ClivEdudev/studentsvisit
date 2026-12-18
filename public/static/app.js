@@ -437,7 +437,9 @@
         if (e) { L.DomEvent.disableClickPropagation(e); L.DomEvent.disableScrollPropagation(e); }
       });
       const fabs = document.querySelector("#v-map .fabs"); if (fabs) L.DomEvent.disableClickPropagation(fabs);
-      const userMoved = () => { N.userMoved = true; };
+      // When the person drags the map themselves, stop auto-following so they can look around; the
+      // location button turns into a "Re-center" button to resume guidance when they want it.
+      const userMoved = () => { N.userMoved = true; if (N.routeActive && N.follow) { N.follow = false; updateFollowBtn(); } };
       N.map.on("dragstart", userMoved);
       N.map.getContainer().addEventListener("wheel", userMoved, { passive: true });
       N.map.getContainer().addEventListener("touchstart", (e) => { if (e.touches.length > 1) userMoved(); }, { passive: true });
@@ -582,9 +584,15 @@
   function stopWatch() { if (N.watch !== null) navigator.geolocation.clearWatch(N.watch); N.watch = null; clearTimeout(N.locTimer); }
 
   $("#b-locate").addEventListener("click", () => {
-    N.started = true; N.pick = false; $("#b-locate").classList.add("on"); $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
+    N.started = true; N.pick = false; $("#b-pick").classList.remove("on"); show($("#pickhint"), false);
+    if (N.routeActive) {                         // during guidance: resume following and re-center
+      N.follow = true; N.userMoved = false; N.followAt = null; updateFollowBtn();
+      if (N.pos && !N.pos.approx) { rotateMap(); N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: true, duration: 0.8, easeLinearity: 0.2 }); }
+      return;
+    }
+    $("#b-locate").classList.add("on");
     stopWatch(); startWatch();
-    if (N.pos && !N.pos.manual && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15));
+    if (N.pos && !N.pos.manual && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 15), { animate: true, duration: 0.7 });
   });
   $("#b-all").addEventListener("click", () => showAllStudents());
   $("#b-pick").addEventListener("click", () => {
@@ -716,7 +724,16 @@
   function navTick() {
     if (!N.routeActive) return;
     updateNavBar();
-    if (N.follow && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: false });
+    if (N.follow && N.pos && !N.pos.approx) {
+      // Glide toward the new position instead of snapping to it, and ignore GPS jitter under a few
+      // metres so the map holds still when the person is standing still.
+      const moved = N.followAt ? metersBetween(N.followAt.lat, N.followAt.lon, N.pos.lat, N.pos.lon) : 999;
+      if (moved >= 4 || N.map.getZoom() < 16) {
+        N.followAt = { lat: N.pos.lat, lon: N.pos.lon };
+        const ll = [N.pos.lat, N.pos.lon], ease = { animate: true, duration: 1.1, easeLinearity: 0.2 };
+        if (N.map.getZoom() < 16) N.map.setView(ll, 16, ease); else N.map.panTo(ll, ease);
+      }
+    }
     rotateMap();
   }
   function rotateMap() {
@@ -726,16 +743,25 @@
       return;
     }
     if (!el.classList.contains("rotated")) { el.classList.add("rotated"); N.map.invalidateSize(false); if (N.pos) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 16), { animate: false }); }
-    // Only re-rotate on a real heading change, so compass noise doesn't make the map wobble.
+    // Only re-rotate on a meaningful heading change, so compass noise doesn't make the map wobble.
     let d = Math.abs(N.heading - (N.lastRot == null ? 999 : N.lastRot)); if (d > 180) d = 360 - d;
-    if (d < 3) return;
+    if (d < 6) return;
     N.lastRot = N.heading;
     el.style.transform = "rotate(" + (-N.heading).toFixed(1) + "deg)";
+  }
+  // Keep the location button in sync: a plain follow toggle normally, a highlighted "Re-center"
+  // button once the person has panned away during guidance.
+  function updateFollowBtn() {
+    const b = $("#b-locate"); if (!b) return;
+    b.classList.toggle("on", N.follow || !N.routeActive);
+    b.classList.toggle("recenter", N.routeActive && !N.follow);
+    b.title = (N.routeActive && !N.follow) ? "Re-center" : "Follow my location";
   }
   async function requestRoute(opts) {
     const s = N.routeTarget || N.current; if (!s || !N.pos || N.pos.approx || s.lat == null) return;
     N.routeTarget = s;
-    N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now(); N.follow = true;
+    N.routeActive = true; N.routeMode = N.routeMode || "car"; N.routeBusy = true; N.routeAt = Date.now();
+    N.follow = true; N.userMoved = false; N.followAt = null; updateFollowBtn();
     N.routeFrom = { lat: N.pos.lat, lon: N.pos.lon };
     const bar = $("#routebar"); if (bar) bar.hidden = false;
     if (!N.routeCoords) { $("#rb-eta").textContent = "…"; $("#rb-dist").textContent = ""; }
@@ -750,23 +776,30 @@
     drawRoute(); updateNavBar();
     // Start guidance centred on the user's own pin (like a car navigator), not on the
     // midpoint of the route — follow mode then keeps them centred as they move.
-    if (opts && opts.fit && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 17), { animate: true });
+    if (opts && opts.fit && N.pos && !N.pos.approx) N.map.setView([N.pos.lat, N.pos.lon], Math.max(N.map.getZoom(), 17), { animate: true, duration: 0.8, easeLinearity: 0.2 });
   }
   function stopRoute() {
     N.routeActive = false; N.routeCoords = null; N.routeSteps = null; N.routeFrom = null; N.routeTarget = null; N.follow = false;
     clearRoute(); const b = $("#routebar"); if (b) b.hidden = true;
     const el = $("#map"); if (el && el.classList.contains("rotated")) { el.classList.remove("rotated"); el.style.transform = ""; N.map.invalidateSize(false); }
+    N.followAt = null; updateFollowBtn();
   }
 
   // Precise, real-world directing: a compass heading (where the phone points) turns the card's
   // arrow so it aims at the student's home as you turn. Without a compass it falls back to the
   // geographic bearing, which already matches the north-up map.
+  // Shortest-path interpolation between two compass angles (handles the 0/360 wrap).
+  const lerpAngle = (a, b, t) => { let d = ((b - a + 540) % 360) - 180; return (a + d * t + 360) % 360; };
   let _orientAt = 0;
   function onOrient(e) {
     const t = Date.now(); if (t - _orientAt < 120) return; _orientAt = t;   // Android fires this ~60×/s — throttle to spare the CPU
     let h = e.webkitCompassHeading != null ? e.webkitCompassHeading
       : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
-    if (h != null && isFinite(h)) { N.heading = h; updateArrow(); if (N.routeActive) rotateMap(); }
+    if (h == null || !isFinite(h)) return;
+    // Ease toward the new reading instead of jumping to it, so compass noise doesn't make the
+    // map (and the direction arrow) twitch and spin.
+    N.heading = N.heading == null ? h : lerpAngle(N.heading, h, 0.22);
+    updateArrow(); if (N.routeActive) rotateMap();
   }
   function startCompass() {
     if (N.compass) return;
